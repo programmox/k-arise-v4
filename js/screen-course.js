@@ -119,8 +119,13 @@ function planPanel(s) {
         ${w.days.map((d, i) => dayRow(d, i, w.days.length)).join("")}`).join("")
     : week.days.map((d, i) => dayRow(d, i, week.days.length)).join("");
 
+  const raceTargetHint = plan.raceTarget
+    ? `<div class="hint ${plan.raceTarget.ambitious ? "orange" : "green"} mb8"><i class="ti ti-flag-3"></i> Objectif chrono : ${g.label} en ${Math.round(plan.raceTarget.timeMin)} min (${formatPace(plan.raceTarget.pace)})${plan.raceTarget.ambitious ? " &middot; ambitieux vs ton niveau actuel, le plan te fait progresser vers cette allure" : plan.raceTarget.easy ? " &middot; deja dans tes jambes au niveau actuel" : ""}</div>`
+    : "";
+
   return panel(`
     <div class="section-label"><i class="ti ti-map"></i> PLAN ${esc(g.label)} &middot; SEMAINE ${cw}/${plan.weeks.length}${week.deload ? " (DECHARGE)" : ""}${week.taper ? " (AFFUTAGE)" : ""}</div>
+    ${raceTargetHint}
     <div class="section-label faint">PROCHAINE SEANCE</div>
     ${nextHtml}
     <div class="bar-label"><span>VOLUME SEMAINE</span><span>${Math.round(doneKm * 10) / 10} / ${week.volumeKm} km</span></div>
@@ -161,6 +166,11 @@ function goalPanel(s) {
     <div class="chips" id="run-goals">${chips}</div>
     <label class="field mt12">Date de course (optionnel)</label>
     <input type="date" id="run-race-date" />
+    <label class="field">Temps vise sur cette distance (optionnel)</label>
+    <div class="row gap12">
+      <div style="flex:1"><input type="number" id="run-target-min" min="1" placeholder="Minutes (ex: 50 pour 10K)" /></div>
+    </div>
+    <div class="hint faint mb8">Laisse vide pour un plan calibre uniquement sur ton niveau actuel. Un chrono precise l'allure du jour J ; les entrainements restent calibres sur ton niveau reel pour eviter la blessure.</div>
     ${questionnaire}
     <button class="btn green-btn mt16" id="run-gen"><i class="ti ti-map"></i> GENERER LE PLAN</button>
   `);
@@ -285,11 +295,16 @@ export function renderCourse() {
         longestKm: parseFloat(document.getElementById("rq-longest").value) || null
       };
     }
+    const targetTimeMin = parseFloat(document.getElementById("run-target-min").value) || null;
     const fitness = estimateFitness(getRuns(), questionnaire);
-    const plan = generatePlan({ goal, raceDate, fitness });
+    const plan = generatePlan({ goal, raceDate, fitness, targetTimeMin });
     Object.assign(s.running, { goal, raceDate, questionnaire, plan, planGeneratedAt: plan.generatedAt });
     saveState();
-    toast(`Plan ${RUN_GOALS[goal].label} genere : ${plan.weeks.length} semaines.`);
+    if (plan.raceTarget && plan.raceTarget.ambitious) {
+      toast(`Plan genere : ${plan.weeks.length} semaines. Objectif ambitieux vs ton niveau actuel (${formatPace(plan.raceTarget.predictedPace)} predit) — le plan te fait progresser vers ${formatPace(plan.raceTarget.pace)}, sans garantie sur la duree choisie.`, 6000);
+    } else {
+      toast(`Plan ${RUN_GOALS[goal].label} genere : ${plan.weeks.length} semaines.`);
+    }
     renderCourse();
   });
 

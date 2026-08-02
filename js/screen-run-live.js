@@ -60,7 +60,8 @@ export function renderRunLive(workout = null, planWeek = null, planDay = null) {
         <div style="flex:1"><div class="big-num" id="rl-kmh" style="font-size:28px">-</div><div class="faint" style="font-size:10px;letter-spacing:1px">KM/H</div></div>
       </div>
     </div>
-    ${workout ? `<div class="center hint mb8">Objectif : ${esc(KIND_LABELS[workout.kind])} &middot; ${workout.km} km &middot; ${formatPace(target)} (${paceToKmh(target)})</div>
+    ${workout ? `<div class="center hint mb4">Objectif : ${esc(KIND_LABELS[workout.kind])} &middot; ${workout.km} km &middot; ${formatPace(target)} (${paceToKmh(target)})</div>
+    ${workout.desc ? `<div class="center hint faint mb8">${esc(workout.desc)}</div>` : ""}
     <div class="center" id="rl-advice" style="font-size:13px;letter-spacing:2px;color:var(--cyan-soft);min-height:20px"></div>` : ""}
     <div class="btn-row mt16">
       <button class="btn green-btn" id="rl-toggle"><i class="ti ti-player-play"></i> DEMARRER</button>
@@ -87,6 +88,8 @@ export function renderRunLive(workout = null, planWeek = null, planDay = null) {
   let watchId = null;
   let tickInt = null;
   let startedAt = null;
+  let lastAnnouncedKm = 0;   // dernier kilometre entier annonce a la voix
+  let goalAnnounced = false; // objectif de la seance annonce une seule fois
 
   const el = id => document.getElementById(id);
 
@@ -135,6 +138,21 @@ export function renderRunLive(workout = null, planWeek = null, planDay = null) {
     if (pace) {
       el("rl-pace").textContent = formatPace(pace).replace(" /km", "");
       el("rl-kmh").textContent = paceToKmh(pace).replace(" km/h", "");
+    }
+    // Annonce chaque kilometre entier franchi (priorite sur le coach vocal d'allure)
+    const kmFloor = Math.floor(totalKm);
+    if (kmFloor > lastAnnouncedKm) {
+      lastAnnouncedKm = kmFloor;
+      const elapsedTxt = fmtClock(elapsed);
+      speak(`${kmFloor} kilomètre${kmFloor > 1 ? "s" : ""}. ${pace ? "Allure " + formatPace(pace).replace(" /km", "") + " au kilomètre." : ""} Temps : ${elapsedTxt.replace(":", " minutes ")}.`, 0);
+    }
+    // Objectif de la seance atteint (une seule fois), independant du kilometrage entier ci-dessus
+    if (workout && workout.km && !goalAnnounced && totalKm >= workout.km) {
+      goalAnnounced = true;
+      speak(`Objectif atteint : ${workout.km} kilomètres. Tu peux ralentir ou continuer si tu veux prolonger.`, 0);
+      const adviceEl = el("rl-advice");
+      if (adviceEl) { adviceEl.textContent = "OBJECTIF ATTEINT"; adviceEl.style.color = "var(--green)"; }
+    } else if (pace) {
       coach(pace);
     }
     el("rl-status").textContent = "GPS OK · EN COURSE";

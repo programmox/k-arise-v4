@@ -142,19 +142,50 @@ function racePace(basePace, distanceKm) {
   return Math.round((basePace + adj) * 100) / 100;
 }
 
+// Structure concrete d'une seance de fractionne : progresse au fil du plan
+// (fractions courtes -> longues), calibree sur le budget km du jour.
+// Debutant : dose "decouverte" courte 1 sem/3 (la base reste tempo, cf. Rosenblat 2025).
+function intervalStruct(level, w, dayKm) {
+  const effortKm = level === "debutant" ? 0.3 : (w % 4 === 2 ? 0.4 : w % 4 === 0 ? 1.0 : 0.8);
+  const reps = Math.max(4, Math.min(level === "debutant" ? 8 : 10,
+    Math.round((dayKm * 0.55) / effortKm)));
+  const recovKm = effortKm <= 0.4 ? 0.2 : 0.4;
+  return { reps, effortKm, recovKm };
+}
+
+function intervalDesc(st) {
+  const eff = st.effortKm < 1 ? `${Math.round(st.effortKm * 1000)} m` : `${st.effortKm} km`;
+  const rec = `${Math.round(st.recovKm * 1000)} m`;
+  return `${st.reps} x ${eff} a allure VO2max (allure test 5K), recup ${rec} en trottinant entre chaque. Echauffement 1 km facile avant, retour au calme apres. Arrete la serie si l'allure s'effondre.`;
+}
+
 /*
- generatePlan({ goal, raceDate, fitness })
- Retour : { goal, weeks: [{num, volumeKm, deload, taper, days:[{kind, km, paceTarget, desc, done}]}],
+ generatePlan({ goal, raceDate, fitness, targetTimeMin })
+ Retour : { goal, raceTarget, weeks: [{num, volumeKm, deload, taper, days:[{kind, km, paceTarget, struct?, desc, done}]}],
             zones, fitness, generatedAt }
  Regles : +10%/sem max, decharge toutes les 4 semaines, taper 2 dernieres semaines,
           sortie longue = 40% du volume (plafonnee), derniere semaine = jour de course.
+ targetTimeMin (optionnel) : chrono vise sur la distance (ex: 50 pour 10K en 50 min) ->
+ allure du jour J calee dessus + drapeau "ambitieux" si l'ecart au niveau actuel est grand.
 */
-export function generatePlan({ goal, raceDate, fitness }) {
+export function generatePlan({ goal, raceDate, fitness, targetTimeMin }) {
   const g = RUN_GOALS[goal];
   if (!g) return null;
   // Zones : test 5K recent (mesure maximale, fiable) > mediane d'entrainement (biaisee)
   const zones = fitness.testPace ? paceZonesFromTest(fitness.testPace) : paceZones(fitness.basePace);
-  const rp = fitness.testPace ? racePaceFromTest(fitness.testPace, g.distanceKm) : racePace(fitness.basePace, g.distanceKm);
+  // Allure jour J PREDITE par le niveau actuel
+  const predicted = fitness.testPace ? racePaceFromTest(fitness.testPace, g.distanceKm) : racePace(fitness.basePace, g.distanceKm);
+  // Objectif chrono utilisateur -> allure cible du jour J. Les allures d'ENTRAINEMENT restent
+  // calees sur le niveau ACTUEL (s'entrainer a l'allure revee = blessure) ; le plan fait monter le niveau.
+  const targetPace = (targetTimeMin && targetTimeMin > 0) ? Math.round((targetTimeMin / g.distanceKm) * 100) / 100 : null;
+  const rp = targetPace || predicted;
+  const raceTarget = targetPace ? {
+    timeMin: targetTimeMin,
+    pace: targetPace,
+    predictedPace: predicted,
+    ambitious: targetPace < predicted - 0.3,   // >~18s/km plus vite que le niveau actuel
+    easy: targetPace > predicted + 0.3         // objectif deja dans les jambes
+  } : null;
 
   let weeks = g.weeks;
   if (raceDate) {
@@ -183,11 +214,14 @@ export function generatePlan({ goal, raceDate, fitness }) {
     days.push({ kind: "endurance", km: Math.round(volumeKm * 0.28 * 10) / 10, paceTarget: zones.endurance,
                 desc: "Allure confortable, tu dois pouvoir parler. Finis par 4 lignes droites de 20s vives (economie de course).", done: null });
     // Distribution PYRAMIDALE pour coureur recreatif (Rosenblat 2025, meta-analyse en reseau) :
-    // beaucoup de facile, du seuil regulier, le VO2max en petite dose. Debutant : tempo uniquement.
-    const wantsIntervals = fitness.level !== "debutant" && w % 2 === 0 && !isTaper;
+    // beaucoup de facile, du seuil regulier, le VO2max en petite dose. Debutant : dose decouverte
+    // (courte, 1 semaine sur 3) pour introduire la vitesse sans casser la base aerobie.
+    const wantsIntervals = !isTaper && (fitness.level === "debutant" ? w % 3 === 0 : w % 2 === 0);
     if (wantsIntervals) {
-      days.push({ kind: "intervalles", km: Math.round(volumeKm * 0.17 * 10) / 10, paceTarget: zones.intervalle,
-                  desc: "5-6 x 800-1000 m a allure test 5K, recup 2-3 min en trottinant. Arrete la serie si l'allure s'effondre.", done: null });
+      const intKm = Math.round(volumeKm * (fitness.level === "debutant" ? 0.12 : 0.17) * 10) / 10;
+      const struct = intervalStruct(fitness.level, w, intKm);
+      days.push({ kind: "intervalles", km: intKm, paceTarget: zones.intervalle,
+                  struct, desc: intervalDesc(struct), done: null });
     } else {
       days.push({ kind: "tempo", km: Math.round(volumeKm * 0.2 * 10) / 10, paceTarget: zones.tempo,
                   desc: "20-30 min continues a allure seuil : inconfortable mais regulier, phrase courte possible.", done: null });
@@ -197,15 +231,17 @@ export function generatePlan({ goal, raceDate, fitness }) {
                   desc: "Footing court de recuperation, vraiment lent.", done: null });
     }
     if (w === weeks) {
-      days.push({ kind: "course", km: g.distanceKm, paceTarget: rp,
-                  desc: `Jour J : ${g.label}. Pars prudent, negative split : la 2e moitie plus vite que la 1re.`, done: null });
+      const raceDesc = raceTarget
+        ? `Jour J : ${g.label} en ${formatPace(rp)}, objectif ${Math.round(targetTimeMin)} min. Pars prudent, negative split : la 2e moitie plus vite que la 1re.`
+        : `Jour J : ${g.label}. Pars prudent, negative split : la 2e moitie plus vite que la 1re.`;
+      days.push({ kind: "course", km: g.distanceKm, paceTarget: rp, desc: raceDesc, done: null });
     } else {
       days.push({ kind: "longue", km: longKm, paceTarget: Math.round((zones.endurance + 0.3) * 100) / 100,
                   desc: "Le donjon de la semaine : lent et long, c'est lui qui construit le moteur.", done: null });
     }
     out.push({ num: w, volumeKm, deload: isDeload, taper: isTaper, days });
   }
-  return { goal, weeks: out, zones: Object.assign({ course: rp }, zones), fitness, generatedAt: new Date().toISOString() };
+  return { goal, raceTarget, weeks: out, zones: Object.assign({ course: rp }, zones), fitness, generatedAt: new Date().toISOString() };
 }
 
 // Semaine courante du plan (1-based) selon generatedAt ; clampee a la derniere semaine
@@ -262,7 +298,8 @@ export function adaptPlan(plan, runs, raceDate) {
     }).reduce((a, h) => a + (h.run.distanceKm || 0), 0);
     if (done < week.volumeKm * 0.6) weakStreak++; else weakStreak = 0;
   }
-  if (weakStreak >= 2) return generatePlan({ goal: plan.goal, raceDate: raceDate || null, fitness });
+  const targetTimeMin = plan.raceTarget ? plan.raceTarget.timeMin : null;
+  if (weakStreak >= 2) return generatePlan({ goal: plan.goal, raceDate: raceDate || null, fitness, targetTimeMin });
 
   // (b) progression reelle : test 5K plus recent que le plan, allure nettement meilleure, ou volume superieur
   const old = plan.fitness || {};
@@ -270,7 +307,7 @@ export function adaptPlan(plan, runs, raceDate) {
   const fasterPace = old.basePace && fitness.basePace < old.basePace - 0.25;
   const moreVolume = old.weeklyKm && fitness.weeklyKm > old.weeklyKm * 1.2;
   if (newTest || fasterPace || moreVolume) {
-    return generatePlan({ goal: plan.goal, raceDate: raceDate || null, fitness });
+    return generatePlan({ goal: plan.goal, raceDate: raceDate || null, fitness, targetTimeMin });
   }
   return null;
 }
