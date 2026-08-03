@@ -248,7 +248,13 @@ export function renderCourse() {
   // sync manuel
   document.getElementById("run-sync")?.addEventListener("click", async () => {
     toast("Synchronisation Strava...");
-    try { const r = await stravaSync({}); toast(`${r.added} course${r.added > 1 ? "s" : ""} importee${r.added > 1 ? "s" : ""}.`); }
+    try {
+      const r = await stravaSync({});
+      const parts = [];
+      if (r.added) parts.push(`${r.added} course${r.added > 1 ? "s" : ""} importee${r.added > 1 ? "s" : ""}`);
+      if (r.merged) parts.push(`${r.merged} fusionnee${r.merged > 1 ? "s" : ""} avec tes courses deja enregistrees (pas de doublon)`);
+      toast(parts.length ? parts.join(" · ") + "." : "Rien de nouveau.");
+    }
     catch (e) { toast("Echec du sync : " + e.message, 4000); }
     renderCourse();
   });

@@ -513,28 +513,58 @@ export function recordRun(data) {
   return { gained: after.xp - before.xp, events: buildEvents(before, after), isPacePr, entry };
 }
 
+// Cherche une course locale (saisie manuelle ou GPS en direct, jamais encore liee a Strava)
+// qui correspond probablement a la meme sortie qu'une activite Strava entrante : distance proche
+// (+-20%) et date locale (= heure d'ENREGISTREMENT, donc apres l'arrivee) plausible par rapport
+// au depart Strava (start_date + duree + marge de saisie). Evite le doublon "meme course, 2 sources".
+function findLocalDuplicate(history, stravaData) {
+  const startMs = new Date(stravaData.date).getTime();
+  const windowEndMs = startMs + Math.max(stravaData.durationMin, 1) * 60000 + 3 * 3600000; // marge large : arret tardif du chrono, saisie differee
+  return history.find(h => {
+    if (h.type !== "run" || !h.run || h.stravaId != null) return false;
+    const t = new Date(h.date).getTime();
+    if (t < startMs || t > windowEndMs) return false;
+    const ratio = h.run.distanceKm / stravaData.distanceKm;
+    return ratio > 0.8 && ratio < 1.2;
+  });
+}
+
 /*
- insertRuns(list) -> { added, skipped }
- Batch (sync Strava) : dedoublonne par stravaId, insere trie par date, UN SEUL recompute.
+ insertRuns(list) -> { added, skipped, merged }
+ Batch (sync Strava) : dedoublonne par stravaId ; une activite Strava qui correspond a une course
+ deja enregistree localement (meme app, saisie manuelle ou GPS en direct) est FUSIONNEE dans
+ l'entree existante (garde rpe/douleur/type saisis a la main, adopte la distance/duree/FC/D+ Strava,
+ plus precis via GPS dedie) au lieu de creer un doublon. Insere trie par date, UN SEUL recompute.
  Pas d'events systeme par run (evite le spam) — l'appelant affiche un recap.
 */
 export function insertRuns(list) {
   const s = getState();
   const known = new Set(s.history.filter(h => h.stravaId != null).map(h => h.stravaId));
-  let added = 0, skipped = 0;
+  let added = 0, skipped = 0, merged = 0;
   for (const data of (list || [])) {
     if (data.stravaId != null && known.has(data.stravaId)) { skipped++; continue; }
+    const dup = findLocalDuplicate(s.history, data);
+    if (dup) {
+      dup.stravaId = data.stravaId;
+      dup.run.distanceKm = Math.round(data.distanceKm * 100) / 100;
+      dup.run.paceMinKm = Math.round((dup.durationMin / data.distanceKm) * 100) / 100;
+      dup.run.avgHr = data.avgHr ?? dup.run.avgHr;
+      dup.run.elevation = data.elevation ?? dup.run.elevation;
+      merged++;
+      if (data.stravaId != null) known.add(data.stravaId);
+      continue;
+    }
     s.history.push(normalizeRunEntry(data));
     if (data.stravaId != null) known.add(data.stravaId);
     added++;
   }
-  if (added) {
+  if (added || merged) {
     s.history.sort((a, b) => new Date(b.date) - new Date(a.date)); // recent -> ancien
     while (s.history.length > 500) s.history.pop();
     recomputeDerived();
   }
   saveState();
-  return { added, skipped };
+  return { added, skipped, merged };
 }
 
 export function getRuns() {
