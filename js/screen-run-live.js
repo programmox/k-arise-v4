@@ -3,7 +3,7 @@
 // Limite honnete des PWA : l'ecran doit rester ALLUME pendant la course (wake lock actif) ;
 // telephone verrouille = GPS coupe par Android. Brassard ou poche ecran actif conseille.
 import { getState, recordRun } from "./store.js";
-import { formatPace, paceToKmh, KIND_LABELS, STRETCHES, WARMUP_RUN } from "./running.js";
+import { formatPace, paceToKmh, KIND_LABELS, STRETCHES, WARMUP_RUN, negativeSplitAnalysis, hrFeedback, estimateFcMax } from "./running.js";
 import { app, esc, toast, panel, navTo, setHeader, showSystemEvents, exoFigure } from "./ui.js";
 import { computeNeeds } from "./nutrition.js";
 
@@ -90,6 +90,7 @@ export function renderRunLive(workout = null, planWeek = null, planDay = null) {
   let startedAt = null;
   let lastAnnouncedKm = 0;   // dernier kilometre entier annonce a la voix
   let goalAnnounced = false; // objectif de la seance annonce une seule fois
+  const splits = [];         // [{km,t}] horodatage (s ecoules) a chaque km entier, pour l'analyse negative split
 
   const el = id => document.getElementById(id);
 
@@ -143,6 +144,7 @@ export function renderRunLive(workout = null, planWeek = null, planDay = null) {
     const kmFloor = Math.floor(totalKm);
     if (kmFloor > lastAnnouncedKm) {
       lastAnnouncedKm = kmFloor;
+      splits.push({ km: kmFloor, t: elapsed });
       const elapsedTxt = fmtClock(elapsed);
       speak(`${kmFloor} kilomètre${kmFloor > 1 ? "s" : ""}. ${pace ? "Allure " + formatPace(pace).replace(" /km", "") + " au kilomètre." : ""} Temps : ${elapsedTxt.replace(":", " minutes ")}.`, 0);
     }
@@ -207,7 +209,7 @@ export function renderRunLive(workout = null, planWeek = null, planDay = null) {
     const distanceKm = Math.max(0.1, Math.round(totalKm * 100) / 100);
     const durationMin = Math.max(1, Math.round(elapsed / 60));
     speak(`Course terminée. ${distanceKm} kilomètres. Bien joué.`, 0);
-    renderRunBilan({ distanceKm, durationMin, kind: workout ? workout.kind : null, planWeek, planDay });
+    renderRunBilan({ distanceKm, durationMin, kind: workout ? workout.kind : null, planWeek, planDay, splits, totalDurationSec: elapsed });
   });
 }
 
@@ -260,6 +262,23 @@ export function renderRunFinish(result, distanceKm, durationMin) {
   const s = getState();
   const needs = computeNeeds(s.profile, s.history[0]); // history[0] = la course qu'on vient d'enregistrer
   const pace = durationMin / distanceKm;
+  const entry = result.entry; // course qu'on vient d'enregistrer (splits, FC, type)
+
+  // Negative split : uniquement dispo pour les courses GPS live (splits par km enregistres)
+  const neg = entry?.run?.splits ? negativeSplitAnalysis(entry.run.splits, durationMin * 60) : null;
+  const negColor = neg ? (neg.negative ? "var(--green)" : neg.positive ? "var(--orange)" : "var(--text-faint)") : null;
+  const negHtml = neg ? `<div class="hint mt8" style="color:${negColor}">
+    <i class="ti ti-arrows-diff"></i> 1re moitie ${formatPace(neg.firstPace)} &middot; 2e moitie ${formatPace(neg.secondPace)}
+    ${neg.negative ? " &middot; negative split reussi, exactement la strategie visee !" : neg.positive ? " &middot; parti trop vite : vise une 2e moitie plus rapide la prochaine fois." : " &middot; allure regulière."}
+  </div>` : "";
+
+  // FC : feedback uniquement si une FC moyenne est connue (Strava, saisie manuelle, ou fusion post-sync)
+  const fcMax = estimateFcMax(s.profile.age);
+  const hr = entry?.run?.avgHr && entry?.run?.kind ? hrFeedback(entry.run.avgHr, entry.run.kind, fcMax) : null;
+  const hrColor = hr ? (hr.level === "high" ? "var(--orange)" : hr.level === "low" ? "var(--green)" : "var(--text-faint)") : null;
+  const hrHtml = hr ? `<div class="hint mt8" style="color:${hrColor}">
+    <i class="ti ti-heart-rate-monitor"></i> ${esc(hr.msg)}
+  </div>` : "";
 
   const stretchRows = STRETCHES.map(st => `
     <div style="padding:7px 0;border-bottom:1px solid var(--line)">
@@ -282,6 +301,7 @@ export function renderRunFinish(result, distanceKm, durationMin) {
       <div style="flex:1"><div class="white" style="font-size:18px">${durationMin}</div><div class="faint" style="font-size:10px">MIN</div></div>
       <div style="flex:1"><div class="white" style="font-size:18px">${formatPace(pace).replace(" /km", "")}</div><div class="faint" style="font-size:10px">/KM</div></div>
     </div>
+    ${negHtml}${hrHtml}
   `) + panel(`
     <div class="section-label"><i class="ti ti-stretching"></i> ETIREMENTS DE RECUPERATION (5 MIN)</div>
     <div class="hint mb8">A faire maintenant, muscles chauds : reduit les courbatures et protege tes prochaines seances.</div>

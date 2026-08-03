@@ -1,6 +1,6 @@
 // K-Arise - onglet COURSE ("Quetes d'exploration") : saisie de runs, plan d'entrainement, historique.
 import { getState, saveState, recordRun, getRuns, deleteSession, painStatus, interferenceForRun, trainingLoad } from "./store.js";
-import { RUN_GOALS, KIND_LABELS, formatPace, paceToKmh, scheduleDays, STRETCHES, estimateFitness, generatePlan, currentWeek, nextWorkout } from "./running.js";
+import { RUN_GOALS, KIND_LABELS, formatPace, paceToKmh, scheduleDays, STRETCHES, estimateFitness, generatePlan, currentWeek, nextWorkout, hrFeedback, estimateFcMax } from "./running.js";
 import { app, esc, toast, panel, go, showSystemEvents, exoFigure } from "./ui.js";
 import { isConfigured, isConnected, sync as stravaSync } from "./strava.js";
 import { renderRunLive } from "./screen-run-live.js";
@@ -178,15 +178,21 @@ function goalPanel(s) {
 
 // ---------- Panneau historique ----------
 function historyPanel(s) {
+  const fcMax = estimateFcMax(s.profile.age);
   const runs = s.history.map((h, idx) => ({ h, idx })).filter(x => x.h.type === "run" && x.h.run).slice(0, 10);
-  const rows = runs.length ? runs.map(({ h, idx }) => `
+  const rows = runs.length ? runs.map(({ h, idx }) => {
+    const hr = h.run.avgHr && h.run.kind ? hrFeedback(h.run.avgHr, h.run.kind, fcMax) : null;
+    const hrDot = hr ? `<i class="ti ti-heart-rate-monitor" style="color:${hr.level === "high" ? "var(--orange)" : hr.level === "low" ? "var(--green)" : "var(--text-faint)"}" title="${esc(hr.msg)}"></i> ${h.run.avgHr}` : "";
+    return `
     <div class="row" style="font-size:12px;padding:7px 0;border-bottom:1px solid var(--line)">
       <span class="dim">${h.source === "strava" ? '<i class="ti ti-brand-strava orange"></i> ' : ""}${fmtDate(h.date)}</span>
       <span style="display:flex;align-items:center;gap:10px">
+        ${hrDot ? `<span class="faint" style="font-size:10px">${hrDot}</span>` : ""}
         <span class="white" style="font-size:11px">${h.run.distanceKm} km &middot; ${formatPace(h.run.paceMinKm)}</span>
         <button class="toggle-cues" data-rundel="${idx}" aria-label="Supprimer"><i class="ti ti-x"></i></button>
       </span>
-    </div>`).join("")
+    </div>`;
+  }).join("")
     : '<div class="hint faint">Aucune exploration enregistree. Loggue ta premiere course ci-dessus.</div>';
   return panel(`<div class="section-label"><i class="ti ti-history"></i> DERNIERES EXPLORATIONS</div>${rows}`);
 }

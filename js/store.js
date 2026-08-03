@@ -473,7 +473,8 @@ function normalizeRunEntry(data) {
       planWeek: data.planWeek ?? null,
       planDay: data.planDay ?? null,
       rpeScore: data.rpeScore ?? null,  // effort ressenti 1-10 (charge unifiee Foster)
-      pain: data.pain ?? null           // douleur tibias/genoux : null | "legere" | "forte"
+      pain: data.pain ?? null,          // douleur tibias/genoux : null | "legere" | "forte"
+      splits: Array.isArray(data.splits) ? data.splits : null // [{km,t}] horodatage par km (GPS live uniquement), pour l'analyse negative split
     }
   };
 }
@@ -565,6 +566,36 @@ export function insertRuns(list) {
   }
   saveState();
   return { added, skipped, merged };
+}
+
+/*
+ findDuplicateRunPairs() -> [{ idxA, idxB, a, b }]
+ Scan RETROACTIF de l'historique existant : detecte les paires de courses probablement
+ identiques (meme logique que la fusion auto a la sync, mais appliquee a deux entrees
+ DEJA enregistrees separement — le cas des doublons crees AVANT le correctif de fusion).
+ idxA/idxB = index reels dans s.history (a utiliser avec deleteSession). Ne modifie rien.
+*/
+export function findDuplicateRunPairs() {
+  const s = getState();
+  const runs = s.history.map((h, idx) => ({ h, idx })).filter(x => x.h.type === "run" && x.h.run);
+  const pairs = [];
+  const used = new Set();
+  for (let i = 0; i < runs.length; i++) {
+    if (used.has(runs[i].idx)) continue;
+    for (let j = i + 1; j < runs.length; j++) {
+      if (used.has(runs[j].idx)) continue;
+      const a = runs[i].h, b = runs[j].h;
+      if (a.stravaId != null && b.stravaId != null && a.stravaId === b.stravaId) continue; // meme id = pas un doublon a fusionner, deja gere ailleurs
+      const dt = Math.abs(new Date(a.date).getTime() - new Date(b.date).getTime());
+      if (dt > 4 * 3600000) continue; // + de 4h d'ecart : pas la meme sortie
+      const ratio = a.run.distanceKm / b.run.distanceKm;
+      if (ratio < 0.8 || ratio > 1.2) continue;
+      pairs.push({ idxA: runs[i].idx, idxB: runs[j].idx, a, b });
+      used.add(runs[i].idx); used.add(runs[j].idx);
+      break;
+    }
+  }
+  return pairs;
 }
 
 export function getRuns() {

@@ -120,6 +120,62 @@ export function paceZones(basePace) {
   };
 }
 
+// ---------- Frequence cardiaque : zones par type de seance ----------
+// FCmax estimee (formule age-predite, la seule donnee dispo sans test labo) : 220 - age.
+// Approximatif de +-10 bpm par personne (Tanaka 2001 le sait mieux mais demande + de donnees) ;
+// utilise comme REPERE, jamais comme verite absolue.
+export function estimateFcMax(age) {
+  return age && age > 0 ? Math.round(208 - 0.7 * age) : null; // Tanaka 2001, plus fiable que 220-age
+}
+
+// Bornes en % de FCmax par type de seance (zones Karvonen simplifiees, sans FC repos)
+const HR_ZONE_PCT = {
+  endurance: [0.65, 0.78], tempo: [0.80, 0.88], intervalles: [0.88, 0.97],
+  longue: [0.68, 0.80], course: [0.80, 0.95], test: [0.88, 1.0]
+};
+
+export function hrZoneFor(kind, fcMax) {
+  if (!fcMax) return null;
+  const pct = HR_ZONE_PCT[kind] || HR_ZONE_PCT.endurance;
+  return { min: Math.round(fcMax * pct[0]), max: Math.round(fcMax * pct[1]) };
+}
+
+/*
+ hrFeedback(avgHr, kind, fcMax) -> { level: "ok"|"high"|"low", msg } ou null si pas de donnee
+ FC nettement AU-DESSUS de la zone attendue pour l'allure/le type de seance = signal precoce
+ de fatigue accumulee, chaleur ou deshydratation (le coeur travaille plus pour la meme vitesse).
+*/
+export function hrFeedback(avgHr, kind, fcMax) {
+  if (!avgHr || !fcMax) return null;
+  const zone = hrZoneFor(kind, fcMax);
+  if (!zone) return null;
+  if (avgHr > zone.max + 5) {
+    return { level: "high", msg: `FC moyenne ${avgHr} bpm, au-dessus de la zone attendue (${zone.min}-${zone.max}). Signe possible de fatigue, chaleur ou deshydratation : surveille les prochaines seances.` };
+  }
+  if (avgHr < zone.min - 15) {
+    return { level: "low", msg: `FC moyenne ${avgHr} bpm, nettement sous la zone attendue (${zone.min}-${zone.max}). Bon signe (forme, fraicheur) ou capteur peu fiable.` };
+  }
+  return { level: "ok", msg: `FC moyenne ${avgHr} bpm, coherente avec la zone ${(KIND_LABELS[kind] || kind).toLowerCase()} (${zone.min}-${zone.max}).` };
+}
+
+// ---------- Negative split : 1re moitie vs 2e moitie (par temps de course, pas par distance) ----------
+// splits = [{km, t}] horodatage (secondes ecoulees) a chaque kilometre entier franchi, dans l'ordre.
+// Negative split = 2e moitie plus rapide que la 1re : strategie recommandee sur les seances de qualite.
+export function negativeSplitAnalysis(splits, totalDurationSec) {
+  if (!Array.isArray(splits) || splits.length < 4) return null; // pas assez de kms pour un split fiable
+  const n = splits.length;
+  const mid = Math.floor(n / 2);
+  const firstHalfKm = splits[mid - 1].km;
+  const firstHalfSec = splits[mid - 1].t;
+  const secondHalfKm = splits[n - 1].km - firstHalfKm;
+  const secondHalfSec = (totalDurationSec || splits[n - 1].t) - firstHalfSec;
+  if (firstHalfKm <= 0 || secondHalfKm <= 0) return null;
+  const firstPace = firstHalfSec / 60 / firstHalfKm;
+  const secondPace = secondHalfSec / 60 / secondHalfKm;
+  const deltaPct = Math.round(((firstPace - secondPace) / firstPace) * 1000) / 10; // >0 = negative split
+  return { firstPace, secondPace, negative: deltaPct > 1, positive: deltaPct < -1, deltaPct };
+}
+
 // Zones derivees d'un TEST 5K a fond (relations type Daniels/VDOT) — bien plus fiables
 // que la mediane d'entrainement : allure seuil ~ +0.3, endurance ~ +1.1, VO2max ~ allure test.
 export function paceZonesFromTest(testPace) {

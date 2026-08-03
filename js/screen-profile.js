@@ -1,12 +1,39 @@
 // K-Arise - PROFIL / REGLAGES (profil, sons/vibrations, export/import/reset)
 import {
   getState, saveState, getSettings, setSetting,
-  exportSave, importSave, resetAll
+  exportSave, importSave, resetAll, findDuplicateRunPairs, deleteSession
 } from "./store.js";
 import { MUSCLE_LABELS, BENCHMARKS } from "./engine.js";
+import { formatPace } from "./running.js";
 import { setTimerConfig } from "./timer.js";
 import { app, esc, panel, go, toast } from "./ui.js";
 import { isConfigured, isConnected, connect, disconnect } from "./strava.js";
+
+// Panneau doublons de courses : detecte retroactivement les paires K-Arise/Strava
+// probablement identiques (memes cas que la fusion auto a la sync, mais deja enregistrees
+// separement avant le correctif). N'affiche rien si aucune paire suspecte.
+function duplicatesPanel() {
+  const pairs = findDuplicateRunPairs();
+  if (!pairs.length) return "";
+  const rows = pairs.map((p, i) => {
+    const row = (h, idx, keepLabel) => `
+      <div class="row" style="font-size:12px;padding:6px 0">
+        <span class="dim">${h.source === "strava" ? '<i class="ti ti-brand-strava orange"></i> Strava' : '<i class="ti ti-device-mobile"></i> K-Arise'} &middot; ${new Date(h.date).toLocaleString("fr-FR", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}</span>
+        <span style="display:flex;align-items:center;gap:8px">
+          <span class="white">${h.run.distanceKm} km &middot; ${formatPace(h.run.paceMinKm)}</span>
+          <button class="btn ghost" data-keep="${idx}" data-drop="${idx === p.idxA ? p.idxB : p.idxA}" style="width:auto;padding:4px 8px;margin:0;font-size:10px">${keepLabel}</button>
+        </span>
+      </div>`;
+    return `<div style="border:1px solid var(--line);border-radius:4px;padding:8px;margin-bottom:8px">
+      ${row(p.a, p.idxA, "GARDER CELLE-CI")}${row(p.b, p.idxB, "GARDER CELLE-CI")}
+    </div>`;
+  }).join("");
+  return panel(`
+    <div class="section-label"><i class="ti ti-copy-off"></i> DOUBLONS DE COURSES DETECTES (${pairs.length})</div>
+    <div class="hint mb8">Meme distance, meme creneau : probablement la meme sortie enregistree deux fois (K-Arise + Strava). Choisis laquelle garder, l'autre est supprimee.</div>
+    ${rows}
+  `);
+}
 
 // Panneau connexion Strava (app API personnelle de l'utilisateur)
 function stravaPanel(s) {
@@ -63,6 +90,7 @@ export function renderProfile() {
       <button class="btn ghost mt8" id="pf-equip"><i class="ti ti-barbell"></i> MATERIEL / INVENTAIRE</button>
     `) +
     stravaPanel(s) +
+    duplicatesPanel() +
     panel(`
       <div class="section-label"><i class="ti ti-settings"></i> REGLAGES</div>
       <div class="row" style="padding:8px 0"><span class="dim" style="font-size:13px"><i class="ti ti-volume"></i> Sons du chrono</span>
@@ -91,6 +119,13 @@ export function renderProfile() {
       setTimerConfig(getSettings());
       btn.classList.toggle("on", val);
       btn.textContent = val ? "ACTIVE" : "COUPE";
+    }));
+
+  document.querySelectorAll("[data-keep]").forEach(btn =>
+    btn.addEventListener("click", () => {
+      deleteSession(parseInt(btn.dataset.drop));
+      toast("Doublon supprime.");
+      renderProfile();
     }));
 
   document.getElementById("pf-edit").addEventListener("click", () => go("#onboarding"));

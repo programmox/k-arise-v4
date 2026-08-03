@@ -1,7 +1,7 @@
 // K-Arise - SUIVI (calendrier mensuel, recuperation, historique, courbes) + edition de quete
 import {
   getState, monthlyStats, recoveryStatus,
-  updateSessionPerfs, deleteSession, trainingLoad
+  updateSessionPerfs, deleteSession, trainingLoad, getRuns, weeklyRunVolume
 } from "./store.js";
 import { MUSCLE_LABELS, rebuildSession, loadExercises } from "./engine.js";
 import { app, esc, panel, go, toast, setHeader } from "./ui.js";
@@ -46,6 +46,81 @@ function progressionChart(series) {
     <text x="${pl}" y="${H - 4}" fill="#7fb4d2" font-size="9" font-family="monospace">${n} seance${n > 1 ? "s" : ""}</text>
     <text x="${W - prr}" y="9" fill="#9fe66a" font-size="10" font-family="monospace" text-anchor="end">actuel ${last} ${unit}</text>
   </svg>`;
+}
+
+// Meme rendu visuel que progressionChart, mais le "record" est le MIN quand lower=true
+// (allure : plus bas = plus rapide = meilleur ; volume : plus haut = meilleur, comme les exos).
+function runningChart(series, lowerIsBetter) {
+  if (!series.length) return '<div class="hint faint">Pas encore assez de donnees.</div>';
+  const unit = series[0].unit;
+  const W = 300, H = 130, pl = 8, prr = 8, pt = 14, pb = 18;
+  const vals = series.map(p => p.value);
+  const max = Math.max(...vals), min = Math.min(...vals), span = (max - min) || 1, n = series.length;
+  const best = lowerIsBetter ? min : max;
+  const x = i => n === 1 ? W / 2 : pl + i * (W - pl - prr) / (n - 1);
+  const y = v => pt + (H - pt - pb) * (1 - (v - min) / span);
+  const pts = series.map((p, i) => `${x(i).toFixed(1)},${y(p.value).toFixed(1)}`).join(" ");
+  const dots = series.map((p, i) => `<circle cx="${x(i).toFixed(1)}" cy="${y(p.value).toFixed(1)}" r="3" fill="#46d4ff" style="filter:drop-shadow(0 0 3px #46d4ff)"/>`).join("");
+  const last = series[series.length - 1].value;
+  return `<svg viewBox="0 0 ${W} ${H}" width="100%" style="overflow:visible">
+    <polyline points="${pts}" fill="none" stroke="#46d4ff" stroke-width="2" style="filter:drop-shadow(0 0 4px #46d4ff)"/>
+    ${dots}
+    <text x="${pl}" y="9" fill="#7fb4d2" font-size="9" font-family="monospace">meilleur ${best} ${unit}</text>
+    <text x="${pl}" y="${H - 4}" fill="#7fb4d2" font-size="9" font-family="monospace">${n} point${n > 1 ? "s" : ""}</text>
+    <text x="${W - prr}" y="9" fill="#9fe66a" font-size="10" font-family="monospace" text-anchor="end">actuel ${last} ${unit}</text>
+  </svg>`;
+}
+
+// ---------- Progression course a pied long terme (allure, test 5K, volume) ----------
+function median(arr) {
+  const s = [...arr].sort((a, b) => a - b);
+  const mid = Math.floor(s.length / 2);
+  return s.length % 2 ? s[mid] : (s[mid - 1] + s[mid]) / 2;
+}
+
+// Allure d'entrainement mediane par semaine calendaire (12 dernieres semaines avec des courses)
+function weeklyPaceSeries() {
+  const byWeek = {};
+  for (const h of getRuns()) {
+    const d = new Date(h.date);
+    const monday = new Date(d); monday.setDate(d.getDate() - ((d.getDay() + 6) % 7));
+    const key = monday.toISOString().slice(0, 10);
+    (byWeek[key] = byWeek[key] || []).push(h.run.paceMinKm);
+  }
+  return Object.entries(byWeek).sort(([a], [b]) => a.localeCompare(b)).slice(-12)
+    .map(([key, paces]) => ({ date: key, value: Math.round(median(paces) * 100) / 100, unit: "min/km" }));
+}
+
+// Allure du test 5K dans le temps : proxy direct de la VO2max (c'est deja ainsi que le plan
+// calibre ses zones — running.js paceZonesFromTest). Pas de formule ml/kg/min inventee.
+function testPaceSeries() {
+  return getRuns().filter(h => h.run.kind === "test").sort((a, b) => new Date(a.date) - new Date(b.date))
+    .map(h => ({ date: h.date, value: h.run.paceMinKm, unit: "min/km" }));
+}
+
+// Volume hebdo (km), 12 dernieres semaines avec activite
+function volumeSeries() {
+  const vol = weeklyRunVolume();
+  return Object.entries(vol).sort(([a], [b]) => a.localeCompare(b)).slice(-12)
+    .map(([key, km]) => ({ date: key, value: km, unit: "km" }));
+}
+
+function runningProgressPanel() {
+  const pace = weeklyPaceSeries();
+  const test = testPaceSeries();
+  const volume = volumeSeries();
+  if (!pace.length && !volume.length) return "";
+  const series = { pace: { label: "ALLURE HEBDO (mediane)", data: pace, lower: true },
+    test: { label: "ALLURE TEST 5K", data: test, lower: true },
+    volume: { label: "VOLUME HEBDO", data: volume, lower: false } };
+  const tabs = Object.entries(series).filter(([, v]) => v.data.length).map(([k, v], i) =>
+    `<span class="chip ${i === 0 ? "on" : ""}" data-runchart="${k}">${v.label}</span>`).join("");
+  return panel(`
+    <div class="section-label"><i class="ti ti-trending-up"></i> PROGRESSION COURSE (LONG TERME)</div>
+    <div class="chips mb12" id="run-chart-tabs">${tabs}</div>
+    <div id="run-chart"></div>
+    <div class="hint faint mt8" id="run-chart-hint"></div>
+  `);
 }
 
 export function renderSuivi() {
@@ -111,6 +186,7 @@ export function renderSuivi() {
         <div class="hint faint mt8">Indicateur de prudence (ratio > 1.3 = progression rapide, > 1.5 = risque), pas une loi. La douleur declaree passe toujours avant.</div>
       `);
     })() +
+    runningProgressPanel() +
     panel(`
       <div class="section-label"><i class="ti ti-heartbeat"></i> RECUPERATION PAR GROUPE</div>
       <div class="hint mb8">Temps estime avant de re-solliciter un groupe pour des gains optimaux (gros muscles ~48h, abdos ~24h, mobilite ~12h).</div>
@@ -144,6 +220,27 @@ export function renderSuivi() {
     const drawProg = () => { document.getElementById("prog-chart").innerHTML = progressionChart(exoSeries(progSel.value)); };
     progSel.addEventListener("change", drawProg);
     drawProg();
+  }
+
+  // Progression course (long terme) : onglets allure/test5K/volume, meme pattern que ci-dessus
+  const runTabs = document.getElementById("run-chart-tabs");
+  if (runTabs) {
+    const runSeries = { pace: { data: weeklyPaceSeries(), lower: true, hint: "Allure mediane par semaine. Une courbe qui descend = tu progresses (plus rapide)." },
+      test: { data: testPaceSeries(), lower: true, hint: "Allure de tes tests 5K a fond : la mesure la plus fiable, recalibre tes zones a chaque fois." },
+      volume: { data: volumeSeries(), lower: false, hint: "Kilometres courus par semaine." } };
+    const draw = k => {
+      const s2 = runSeries[k];
+      document.getElementById("run-chart").innerHTML = runningChart(s2.data, s2.lower);
+      document.getElementById("run-chart-hint").textContent = s2.hint;
+    };
+    runTabs.querySelectorAll(".chip").forEach(chip =>
+      chip.addEventListener("click", () => {
+        runTabs.querySelectorAll(".chip").forEach(c => c.classList.remove("on"));
+        chip.classList.add("on");
+        draw(chip.dataset.runchart);
+      }));
+    const firstTab = runTabs.querySelector(".chip");
+    if (firstTab) draw(firstTab.dataset.runchart);
   }
 }
 
