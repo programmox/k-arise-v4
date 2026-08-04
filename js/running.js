@@ -307,13 +307,24 @@ export function currentWeek(plan) {
   return Math.max(1, Math.min(plan.weeks.length, elapsed + 1));
 }
 
-// Rapproche les runs de l'historique des jours du plan (±30% de distance, meme semaine du plan),
-// marque done, et retourne le premier jour non fait de la semaine courante (ou null).
-export function nextWorkout(plan, history) {
-  if (!plan) return null;
+// Rapproche les runs de l'historique des jours du plan et marque "done" (mutate plan.weeks).
+// Passe 1 : tag EXACT (planWeek/planDay poses au demarrage explicite d'une seance choisie
+// dans l'app, cf. currentWeekDayRow) — fiable meme quand l'utilisateur fait la seance de jeudi
+// un mercredi (flexibilite de jour), le tag suit la seance visee et pas la date reelle.
+// Passe 2 : matching flou par distance (±30%, meme semaine) pour les courses Strava importees
+// ou saisies manuellement sans tag explicite.
+export function markDoneDays(plan, history) {
+  if (!plan) return;
   const start = new Date(plan.generatedAt).getTime();
   const runs = (history || []).filter(h => h.type === "run" && h.run && new Date(h.date).getTime() >= start);
   const used = new Set();
+  for (const week of plan.weeks) {
+    week.days.forEach((day, idx) => {
+      if (day.done) return;
+      const tagged = runs.find(h => !used.has(h.date) && h.run.planWeek === week.num && h.run.planDay === idx);
+      if (tagged) { day.done = { date: tagged.date, stravaId: tagged.stravaId || null }; used.add(tagged.date); }
+    });
+  }
   for (const week of plan.weeks) {
     for (const day of week.days) {
       if (day.done) continue;
@@ -326,6 +337,12 @@ export function nextWorkout(plan, history) {
       if (match) { day.done = { date: match.date, stravaId: match.stravaId || null }; used.add(match.date); }
     }
   }
+}
+
+// Marque les jours faits puis retourne le premier jour non fait de la semaine courante (ou null).
+export function nextWorkout(plan, history) {
+  if (!plan) return null;
+  markDoneDays(plan, history);
   const cw = currentWeek(plan);
   const week = plan.weeks[cw - 1];
   return (week && week.days.find(d => !d.done)) || null;
@@ -366,4 +383,74 @@ export function adaptPlan(plan, runs, raceDate) {
     return generatePlan({ goal: plan.goal, raceDate: raceDate || null, fitness, targetTimeMin });
   }
   return null;
+}
+
+// ---------- Intensification volontaire (manuelle, sur demande de l'utilisateur) ----------
+// Contrairement a adaptPlan (automatique, declenche par une VRAIE mesure de progression),
+// intensifyPlan repond a une demande explicite ("je veux plus dur"). canIntensify verifie
+// que c'est coherent avec l'etat recent AVANT d'appliquer quoi que ce soit — sinon un simple
+// souhait pourrait pousser un plan au-dela de ce que le corps encaisse.
+const INTENSIFY_COOLDOWN_DAYS = 10; // laisse le temps de s'adapter avant de pouvoir re-demander
+const INTENSIFY_BUMP = 0.15;        // min/km, palier modeste et borne (progressif, pas un saut)
+const MIN_PACE = 3.0;               // garde-fou absolu, allure humainement plausible
+
+/*
+ canIntensify(plan, runs, loadLevel) -> { ok: true } | { ok: false, reason }
+ loadLevel = trainingLoad().level calcule par l'appelant (store.js) — reste pure ici, ne
+ dependant pas de store.js. Bloque si : pas de recul, charge deja elevee (ACWR), douleur
+ recente, dernieres seances jugees dures, ou intensification recente (cooldown).
+*/
+export function canIntensify(plan, runs, loadLevel) {
+  if (!plan) return { ok: false, reason: "Aucun plan actif." };
+  const cw = currentWeek(plan);
+  if (cw < 2) return { ok: false, reason: "Laisse au moins une semaine tourner avant d'augmenter l'intensite." };
+  if (plan.lastIntensifiedAt && Date.now() - new Date(plan.lastIntensifiedAt).getTime() < INTENSIFY_COOLDOWN_DAYS * 86400000) {
+    return { ok: false, reason: `Deja intensifie il y a moins de ${INTENSIFY_COOLDOWN_DAYS} jours : laisse le temps a ton corps de s'adapter avant d'en redemander.` };
+  }
+  if (loadLevel === "stop" || loadLevel === "caution") {
+    return { ok: false, reason: "Charge d'entrainement deja elevee (indicateur ACWR) : ce n'est pas le moment d'en rajouter." };
+  }
+  const start = new Date(plan.generatedAt).getTime();
+  const recent = (runs || []).filter(h => new Date(h.date).getTime() >= start).slice(0, 3);
+  if (recent.length < 2) return { ok: false, reason: "Pas assez de seances recentes pour juger si tu es pret." };
+  if (recent.some(h => h.run.pain === "forte" || h.run.pain === "legere")) {
+    return { ok: false, reason: "Douleur signalee recemment : priorite a la recuperation avant d'augmenter l'intensite." };
+  }
+  const avgRpe = recent.reduce((a, h) => a + (h.run.rpeScore || 5), 0) / recent.length;
+  if (avgRpe >= 8) {
+    return { ok: false, reason: "Tes dernieres seances etaient deja dures (effort ressenti eleve) : laisse le plan actuel s'installer d'abord." };
+  }
+  return { ok: true };
+}
+
+/*
+ intensifyPlan(plan, raceDate) -> nouveau plan
+ A appeler seulement apres canIntensify().ok === true. Regenere le plan depuis la semaine
+ courante avec une allure d'entrainement nudgee (-0.15 min/km, bornee a MIN_PACE) — un palier
+ modeste, pas un saut vers l'objectif final. Les semaines DEJA TERMINEES et les jours DEJA FAITS
+ de la semaine en cours sont preserves tels quels (on ne reecrit pas l'historique affiche).
+*/
+export function intensifyPlan(plan, raceDate) {
+  if (!plan) return null;
+  const f = plan.fitness || {};
+  const bump = v => (v == null ? v : Math.max(MIN_PACE, Math.round((v - INTENSIFY_BUMP) * 100) / 100));
+  const fitness = Object.assign({}, f, { basePace: bump(f.basePace), testPace: bump(f.testPace) });
+  const targetTimeMin = plan.raceTarget ? plan.raceTarget.timeMin : null;
+  const newPlan = generatePlan({ goal: plan.goal, raceDate: raceDate || null, fitness, targetTimeMin });
+  newPlan.generatedAt = plan.generatedAt; // meme ancre : la semaine courante ne change pas de numero
+  newPlan.lastIntensifiedAt = new Date().toISOString();
+
+  const cw = currentWeek(plan);
+  // semaines entierement passees : copiees telles quelles (deja faites, ne pas reecrire)
+  for (let i = 0; i < cw - 1 && i < newPlan.weeks.length && i < plan.weeks.length; i++) {
+    newPlan.weeks[i] = plan.weeks[i];
+  }
+  // semaine courante : structure regeneree (nouvelles allures), mais les jours DEJA FAITS
+  // gardent leur statut (best-effort par position — la structure d'une semaine ne depend
+  // que de son numero et du niveau, stable sauf franchissement de palier de niveau)
+  const oldCur = plan.weeks[cw - 1], newCur = newPlan.weeks[cw - 1];
+  if (oldCur && newCur) {
+    newCur.days.forEach((d, i) => { if (oldCur.days[i]) d.done = oldCur.days[i].done; });
+  }
+  return newPlan;
 }

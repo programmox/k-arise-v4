@@ -1,6 +1,6 @@
 // K-Arise - onglet COURSE ("Quetes d'exploration") : saisie de runs, plan d'entrainement, historique.
 import { getState, saveState, recordRun, getRuns, deleteSession, painStatus, interferenceForRun, trainingLoad } from "./store.js";
-import { RUN_GOALS, KIND_LABELS, formatPace, paceToKmh, scheduleDays, STRETCHES, estimateFitness, generatePlan, currentWeek, nextWorkout, hrFeedback, estimateFcMax } from "./running.js";
+import { RUN_GOALS, KIND_LABELS, formatPace, paceToKmh, scheduleDays, STRETCHES, estimateFitness, generatePlan, currentWeek, nextWorkout, hrFeedback, estimateFcMax, canIntensify, intensifyPlan } from "./running.js";
 import { app, esc, toast, panel, go, showSystemEvents, exoFigure } from "./ui.js";
 import { isConfigured, isConnected, sync as stravaSync } from "./strava.js";
 import { renderRunLive } from "./screen-run-live.js";
@@ -93,31 +93,49 @@ function dayRow(d, idx, nbDays) {
   </div>`;
 }
 
+// Jour de la semaine COURANTE, cliquable dans n'importe quel ordre : flexibilite volontaire
+// ("je fais la seance de jeudi mercredi") — le plan garde son ordre affiche, mais n'importe
+// quel jour non fait peut etre demarre maintenant ; le jour saute redevient un jour libre.
+function currentWeekDayRow(d, idx, nbDays) {
+  const weekday = scheduleDays(nbDays)[idx] || "";
+  if (d.done) {
+    return `<div class="row" style="font-size:12px;padding:7px 0;border-bottom:1px solid var(--line)">
+      <span class="faint"><i class="ti ti-circle-check green"></i> <span class="white">${esc(weekday)}</span> &middot; ${esc(KIND_LABELS[d.kind] || d.kind)}</span>
+      <span class="faint" style="font-size:11px">${d.km} km</span>
+    </div>`;
+  }
+  return `<div style="padding:8px 0;border-bottom:1px solid var(--line)">
+    <div class="row" style="margin-bottom:4px">
+      <span class="dim"><i class="ti ti-circle faint"></i> <span class="white">${esc(weekday)}</span> &middot; ${esc(KIND_LABELS[d.kind] || d.kind)}</span>
+      <span class="white" style="font-size:11px">${d.km} km &middot; ${formatPace(d.paceTarget)} (${paceToKmh(d.paceTarget)})</span>
+    </div>
+    <div class="hint faint mb6">${esc(d.desc)}</div>
+    <button class="btn ghost" data-startday="${idx}" style="padding:8px;font-size:11px"><i class="ti ti-player-play"></i> FAIRE CETTE SEANCE MAINTENANT</button>
+  </div>`;
+}
+
 function planPanel(s) {
   const plan = s.running.plan;
   if (!plan) return goalPanel(s);
 
   const cw = currentWeek(plan);
-  const next = nextWorkout(plan, s.history); // marque aussi les jours faits
+  nextWorkout(plan, s.history); // marque aussi les jours faits (effet de bord attendu)
   const week = plan.weeks[cw - 1];
   const doneKm = week.days.filter(d => d.done).reduce((a, d) => a + d.km, 0);
   const pct = Math.min(100, Math.round((doneKm / week.volumeKm) * 100));
   const g = RUN_GOALS[plan.goal];
+  const allDone = week.days.every(d => d.done);
 
-  const nextIdx = next ? week.days.indexOf(next) : -1;
-  const nextDayName = next ? (scheduleDays(week.days.length)[nextIdx] || "") : "";
-  const nextHtml = next
-    ? `<div class="white mb8" style="font-size:14px">${esc(nextDayName)} : ${esc(KIND_LABELS[next.kind])} &middot; ${next.km} km &middot; ${formatPace(next.paceTarget)} (${paceToKmh(next.paceTarget)})</div>
-       <div class="hint mb8">${esc(next.desc)}</div>
-       <button class="btn green-btn mb12" id="run-start-live"><i class="ti ti-player-play"></i> DEMARRER (GPS + CHRONO + COACH VOCAL)</button>`
-    : `<div class="green mb8" style="font-size:13px"><i class="ti ti-circle-check"></i> Semaine complete. Repos merite, Hunter.</div>
-       <div class="hint mb12"><i class="ti ti-stretching"></i> Jour de repos : etirements (voir plus bas) + vise tes objectifs proteines/glucides dans l'onglet Repas pour recuperer plus vite.</div>`;
+  const currentWeekHtml = allDone
+    ? `<div class="green mb8" style="font-size:13px"><i class="ti ti-circle-check"></i> Semaine complete. Repos merite, Hunter.</div>
+       <div class="hint mb12"><i class="ti ti-stretching"></i> Jour de repos : etirements (voir plus bas) + vise tes objectifs proteines/glucides dans l'onglet Repas pour recuperer plus vite.</div>`
+    : week.days.map((d, i) => currentWeekDayRow(d, i, week.days.length)).join("");
 
   const weeksHtml = showFullPlan
     ? plan.weeks.map(w => `
         <div class="section-label mt12">SEMAINE ${w.num}${w.deload ? " &middot; DECHARGE" : ""}${w.taper ? " &middot; AFFUTAGE" : ""} &middot; ${w.volumeKm} KM</div>
         ${w.days.map((d, i) => dayRow(d, i, w.days.length)).join("")}`).join("")
-    : week.days.map((d, i) => dayRow(d, i, week.days.length)).join("");
+    : "";
 
   const raceTargetHint = plan.raceTarget
     ? `<div class="hint ${plan.raceTarget.ambitious ? "orange" : "green"} mb8"><i class="ti ti-flag-3"></i> Objectif chrono : ${g.label} en ${Math.round(plan.raceTarget.timeMin)} min (${formatPace(plan.raceTarget.pace)})${plan.raceTarget.ambitious ? " &middot; ambitieux vs ton niveau actuel, le plan te fait progresser vers cette allure" : plan.raceTarget.easy ? " &middot; deja dans tes jambes au niveau actuel" : ""}</div>`
@@ -126,16 +144,17 @@ function planPanel(s) {
   return panel(`
     <div class="section-label"><i class="ti ti-map"></i> PLAN ${esc(g.label)} &middot; SEMAINE ${cw}/${plan.weeks.length}${week.deload ? " (DECHARGE)" : ""}${week.taper ? " (AFFUTAGE)" : ""}</div>
     ${raceTargetHint}
-    <div class="section-label faint">PROCHAINE SEANCE</div>
-    ${nextHtml}
-    <div class="bar-label"><span>VOLUME SEMAINE</span><span>${Math.round(doneKm * 10) / 10} / ${week.volumeKm} km</span></div>
+    <div class="section-label faint">CETTE SEMAINE &middot; choisis n'importe quel jour, dans l'ordre que tu veux</div>
+    ${currentWeekHtml}
+    <div class="bar-label mt8"><span>VOLUME SEMAINE</span><span>${Math.round(doneKm * 10) / 10} / ${week.volumeKm} km</span></div>
     <div class="bar green mb12"><span style="width:${pct}%"></span></div>
     ${weeksHtml}
     <div class="btn-row mt16">
-      <button class="btn ghost" id="run-toggle-plan">${showFullPlan ? "SEMAINE COURANTE" : "TOUT LE PLAN"}</button>
+      <button class="btn ghost" id="run-toggle-plan">${showFullPlan ? "CACHER LE PLAN COMPLET" : "VOIR TOUT LE PLAN"}</button>
       <button class="btn ghost" id="run-regen"><i class="ti ti-refresh"></i> REGENERER</button>
     </div>
     <button class="btn ghost mt8" id="run-test5k"><i class="ti ti-stopwatch"></i> TEST 5K CHRONO (recalibrer mes allures)</button>
+    <button class="btn ghost mt8" id="run-intensify"><i class="ti ti-trending-up"></i> AUGMENTER L'INTENSITE</button>
     <div class="hint faint mt8">Allures : endurance ${formatPace(plan.zones.endurance)} &middot; tempo ${formatPace(plan.zones.tempo)} &middot; intervalles ${formatPace(plan.zones.intervalle)} &middot; course ${formatPace(plan.zones.course)}${plan.fitness && plan.fitness.testPace ? ' &middot; <span class="green">calibrees sur ton test 5K</span>' : ""}</div>
     <div class="hint faint mt8"><i class="ti ti-flask"></i> Methode : distribution pyramidale pour coureur recreatif (meta-analyse Rosenblat 2025), affutage 2 sem -40/-55% de volume a intensite maintenue (meta-analyse Bosquet), sortie longue &le;30% du volume, progression &le;+10%/sem. Un test 5K toutes les 6-8 semaines ancre tes allures sur une vraie mesure maximale.</div>
   `);
@@ -235,20 +254,33 @@ export function renderCourse() {
     historyPanel(s);
   if (s.running.plan) saveState(); // nextWorkout a pu marquer des jours "done"
 
-  // course en direct (GPS) : seance du plan ou course libre
-  document.getElementById("run-start-live")?.addEventListener("click", () => {
-    const plan = s.running.plan;
-    const cw = currentWeek(plan);
-    const next = nextWorkout(plan, s.history);
-    const idx = next ? plan.weeks[cw - 1].days.indexOf(next) : null;
-    renderRunLive(next, cw, idx);
-  });
+  // course en direct (GPS) : n'importe quel jour non fait de la semaine, choisi librement
+  // (flexibilite de jour) — le tag planWeek/planDay marque EXACTEMENT ce jour comme fait,
+  // meme si la course a lieu un autre jour calendaire que celui prevu.
+  document.querySelectorAll("[data-startday]").forEach(btn =>
+    btn.addEventListener("click", () => {
+      const plan = s.running.plan;
+      const cw = currentWeek(plan);
+      const idx = parseInt(btn.dataset.startday);
+      const day = plan.weeks[cw - 1].days[idx];
+      renderRunLive(day, cw, idx);
+    }));
   document.getElementById("run-free-live")?.addEventListener("click", () => renderRunLive(null));
   document.getElementById("run-test5k")?.addEventListener("click", () => {
     if (!confirm("Test 5K chrono : 5 km A FOND apres 10-15 min d'echauffement facile. Ce resultat recalibre toutes tes allures. Pret ?")) return;
     const z = s.running.plan ? s.running.plan.zones : null;
     renderRunLive({ kind: "test", km: 5, paceTarget: z ? z.intervalle : null,
       desc: "5 km au maximum de ce que tu peux TENIR sur la distance. Allure reguliere, pas de sprint de depart." });
+  });
+  document.getElementById("run-intensify")?.addEventListener("click", () => {
+    const plan = s.running.plan;
+    const check = canIntensify(plan, getRuns(), trainingLoad().level);
+    if (!check.ok) { toast(check.reason, 5000); return; }
+    if (!confirm("Augmenter l'intensite ? Tes allures d'entrainement passent a un palier plus rapide (progressif, pas un saut). Tu pourras redemander dans 10 jours.")) return;
+    s.running.plan = intensifyPlan(plan, s.running.raceDate);
+    saveState();
+    toast("Intensite augmentee : nouvelles allures appliquees des cette semaine.");
+    renderCourse();
   });
 
   // sync manuel
