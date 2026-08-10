@@ -1,6 +1,6 @@
 // K-Arise - onglet COURSE ("Quetes d'exploration") : saisie de runs, plan d'entrainement, historique.
 import { getState, saveState, recordRun, getRuns, deleteSession, painStatus, interferenceForRun, trainingLoad } from "./store.js";
-import { RUN_GOALS, KIND_LABELS, formatPace, paceToKmh, scheduleDays, STRETCHES, estimateFitness, generatePlan, currentWeek, nextWorkout, hrFeedback, estimateFcMax, canIntensify, intensifyPlan } from "./running.js";
+import { RUN_GOALS, KIND_LABELS, formatPace, paceToKmh, scheduleDays, STRETCHES, estimateFitness, generatePlan, currentWeek, nextWorkout, hrFeedback, estimateFcMax, canIntensify, intensifyPlan, canRecalibrate, recalibratePlan } from "./running.js";
 import { app, esc, toast, panel, go, showSystemEvents, exoFigure } from "./ui.js";
 import { isConfigured, isConnected, sync as stravaSync } from "./strava.js";
 import { renderRunLive } from "./screen-run-live.js";
@@ -155,6 +155,7 @@ function planPanel(s) {
     </div>
     <button class="btn ghost mt8" id="run-test5k"><i class="ti ti-stopwatch"></i> TEST 5K CHRONO (recalibrer mes allures)</button>
     <button class="btn ghost mt8" id="run-intensify"><i class="ti ti-trending-up"></i> AUGMENTER L'INTENSITE</button>
+    <button class="btn ghost mt8" id="run-recalibrate"><i class="ti ti-refresh-dot"></i> RECALIBRER MAINTENANT (dernieres courses)</button>
     <div class="hint faint mt8">Allures : endurance ${formatPace(plan.zones.endurance)} &middot; tempo ${formatPace(plan.zones.tempo)} &middot; intervalles ${formatPace(plan.zones.intervalle)} &middot; course ${formatPace(plan.zones.course)}${plan.fitness && plan.fitness.testPace ? ' &middot; <span class="green">calibrees sur ton test 5K</span>' : ""}</div>
     <div class="hint faint mt8"><i class="ti ti-flask"></i> Methode : distribution pyramidale pour coureur recreatif (meta-analyse Rosenblat 2025), affutage 2 sem -40/-55% de volume a intensite maintenue (meta-analyse Bosquet), sortie longue &le;30% du volume, progression &le;+10%/sem. Un test 5K toutes les 6-8 semaines ancre tes allures sur une vraie mesure maximale.</div>
   `);
@@ -280,6 +281,17 @@ export function renderCourse() {
     s.running.plan = intensifyPlan(plan, s.running.raceDate);
     saveState();
     toast("Intensite augmentee : nouvelles allures appliquees des cette semaine.");
+    renderCourse();
+  });
+  document.getElementById("run-recalibrate")?.addEventListener("click", () => {
+    const plan = s.running.plan;
+    const check = canRecalibrate(plan, getRuns());
+    if (!check.ok) { toast(check.reason, 5000); return; }
+    if (!confirm("Recalibrer le plan sur tes dernieres courses (Strava incluses) ? Les allures d'entrainement s'ajustent a ton niveau reel actuel.")) return;
+    const { plan: newPlan, message } = recalibratePlan(plan, getRuns(), s.running.raceDate);
+    s.running.plan = newPlan;
+    saveState();
+    toast(message, 6000);
     renderCourse();
   });
 

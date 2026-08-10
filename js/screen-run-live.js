@@ -8,8 +8,32 @@ import { app, esc, toast, panel, navTo, setHeader, showSystemEvents, exoFigure }
 import { computeNeeds } from "./nutrition.js";
 
 // ---------- Voix ----------
+// Limite honnete des PWA : SpeechSynthesis (comme le GPS) est suspendue par Android/iOS
+// des que l'ecran se verrouille. Aucun contournement possible sans empaqueter l'app en
+// natif (Capacitor + service en arriere-plan) — hors de portee d'une PWA statique.
+// Palliatif : wake lock (plus bas) qui EMPECHE le verrouillage tant que la course tourne.
 let voiceOn = true;
 let lastSpokenAt = 0;
+let chosenVoice = null;
+
+// Choisit la meilleure voix fr-FR disponible (les voix "reseau"/ameliorees sonnent moins
+// robotiques que la voix locale par defaut). Les voix se chargent de façon asynchrone sur
+// certains navigateurs -> on retente au changement (onvoiceschanged).
+function pickVoice() {
+  if (!("speechSynthesis" in window)) return;
+  const voices = speechSynthesis.getVoices();
+  if (!voices.length) return;
+  chosenVoice =
+    voices.find(v => /^fr/i.test(v.lang) && /Google|Microsoft|Amelie|Thomas|Audrey|Enhanced|Natural|Premium/i.test(v.name)) ||
+    voices.find(v => /^fr-FR$/i.test(v.lang)) ||
+    voices.find(v => /^fr/i.test(v.lang)) ||
+    null;
+}
+if ("speechSynthesis" in window) {
+  pickVoice();
+  speechSynthesis.onvoiceschanged = pickVoice;
+}
+
 function speak(msg, minGapMs = 15000) {
   if (!voiceOn || !("speechSynthesis" in window)) return;
   const now = Date.now();
@@ -19,9 +43,38 @@ function speak(msg, minGapMs = 15000) {
     speechSynthesis.cancel();
     const u = new SpeechSynthesisUtterance(msg);
     u.lang = "fr-FR";
-    u.rate = 1.05;
+    if (chosenVoice) u.voice = chosenVoice;
+    u.rate = 1.0;
+    u.pitch = 1.04;
     speechSynthesis.speak(u);
   } catch (e) { /* voix indisponible : silencieux */ }
+}
+
+// Phrases d'encouragement variees (evite l'effet robotique d'un message unique repete)
+const ENCOURAGEMENTS = [
+  "Beau rythme, continue comme ça.",
+  "Solide, garde ce tempo.",
+  "Tu tiens bien la distance.",
+  "Allure maîtrisée, poursuis.",
+  "Ça avance bien, reste concentré.",
+  "Bonne dynamique, ne lâche rien.",
+  "Respiration calme, foulée régulière.",
+  "Tu gères, continue sur cette lancée."
+];
+let lastPhraseIdx = -1;
+function randomEncouragement() {
+  let i;
+  do { i = Math.floor(Math.random() * ENCOURAGEMENTS.length); } while (i === lastPhraseIdx && ENCOURAGEMENTS.length > 1);
+  lastPhraseIdx = i;
+  return ENCOURAGEMENTS[i];
+}
+
+// Verdict allure vs cible (pur, reutilise pour le badge visuel ET la voix) : ±0.4 min/km de marge
+function paceVerdict(pace, target) {
+  if (!target || !pace) return null;
+  if (pace > target + 0.4) return { dir: "accelere", label: "ACCELERE", color: "var(--orange)", phrase: "Accélère un peu." };
+  if (pace < target - 0.4) return { dir: "ralentis", label: "RALENTIS", color: "var(--orange)", phrase: "Ralentis légèrement." };
+  return { dir: "ok", label: "BONNE ALLURE", color: "var(--green)", phrase: "" };
 }
 
 // ---------- GPS ----------
@@ -89,6 +142,7 @@ export function renderRunLive(workout = null, planWeek = null, planDay = null) {
   let tickInt = null;
   let startedAt = null;
   let lastAnnouncedKm = 0;   // dernier kilometre entier annonce a la voix
+  let lastHalfKm = 0;        // dernier demi-kilometre (500m) annonce a la voix (encouragement + direction)
   let goalAnnounced = false; // objectif de la seance annonce une seule fois
   const splits = [];         // [{km,t}] horodatage (s ecoules) a chaque km entier, pour l'analyse negative split
 
@@ -109,19 +163,20 @@ export function renderRunLive(workout = null, planWeek = null, planDay = null) {
     return dtMin / dist;
   }
 
-  function coach(pace) {
-    if (!target || !pace) return;
+  // Met a jour le badge visuel a CHAQUE position (gratuit, pas de voix ici — la voix est
+  // cadencee tous les 500m par encouragementTick, pas en continu, pour ne pas etre robotique/spammy)
+  function updateAdviceBadge(pace) {
+    const v = paceVerdict(pace, target);
     const adviceEl = el("rl-advice");
-    if (pace > target + 0.4) {
-      if (adviceEl) { adviceEl.textContent = "ACCELERE"; adviceEl.style.color = "var(--orange)"; }
-      speak("Accélère un peu.");
-    } else if (pace < target - 0.4) {
-      if (adviceEl) { adviceEl.textContent = "RALENTIS"; adviceEl.style.color = "var(--orange)"; }
-      speak("Ralentis, garde ton allure cible.");
-    } else {
-      if (adviceEl) { adviceEl.textContent = "BONNE ALLURE"; adviceEl.style.color = "var(--green)"; }
-      speak("Bonne allure, continue.", 60000); // encouragement plus espace
-    }
+    if (adviceEl && v) { adviceEl.textContent = v.label; adviceEl.style.color = v.color; }
+  }
+
+  // Voix tous les 500m : encouragement varie + direction (accelere/ralentis) si necessaire.
+  // Coincide avec un km entier -> saute (deja couvert par l'annonce kilometre ci-dessous).
+  function encouragementTick(pace) {
+    const v = paceVerdict(pace, target);
+    const msg = v && v.phrase ? `${randomEncouragement()} ${v.phrase}` : randomEncouragement();
+    speak(msg, 0);
   }
 
   function onPos(p) {
@@ -140,22 +195,31 @@ export function renderRunLive(workout = null, planWeek = null, planDay = null) {
       el("rl-pace").textContent = formatPace(pace).replace(" /km", "");
       el("rl-kmh").textContent = paceToKmh(pace).replace(" km/h", "");
     }
-    // Annonce chaque kilometre entier franchi (priorite sur le coach vocal d'allure)
+    if (pace) updateAdviceBadge(pace);
+
+    // Annonce chaque kilometre entier franchi (priorite sur les autres annonces vocales)
     const kmFloor = Math.floor(totalKm);
-    if (kmFloor > lastAnnouncedKm) {
+    const kmJustAnnounced = kmFloor > lastAnnouncedKm;
+    if (kmJustAnnounced) {
       lastAnnouncedKm = kmFloor;
+      lastHalfKm = kmFloor * 2; // le demi-km coincide avec ce kilometre : evite le doublon d'annonce
       splits.push({ km: kmFloor, t: elapsed });
       const elapsedTxt = fmtClock(elapsed);
       speak(`${kmFloor} kilomètre${kmFloor > 1 ? "s" : ""}. ${pace ? "Allure " + formatPace(pace).replace(" /km", "") + " au kilomètre." : ""} Temps : ${elapsedTxt.replace(":", " minutes ")}.`, 0);
     }
-    // Objectif de la seance atteint (une seule fois), independant du kilometrage entier ci-dessus
+    // Objectif de la seance atteint (une seule fois)
     if (workout && workout.km && !goalAnnounced && totalKm >= workout.km) {
       goalAnnounced = true;
       speak(`Objectif atteint : ${workout.km} kilomètres. Tu peux ralentir ou continuer si tu veux prolonger.`, 0);
       const adviceEl = el("rl-advice");
       if (adviceEl) { adviceEl.textContent = "OBJECTIF ATTEINT"; adviceEl.style.color = "var(--green)"; }
-    } else if (pace) {
-      coach(pace);
+    } else if (!kmJustAnnounced) {
+      // Encouragement + direction tous les 500m (independant de l'annonce kilometre ci-dessus)
+      const halfFloor = Math.floor(totalKm * 2);
+      if (halfFloor > lastHalfKm) {
+        lastHalfKm = halfFloor;
+        if (pace) encouragementTick(pace);
+      }
     }
     el("rl-status").textContent = "GPS OK · EN COURSE";
   }

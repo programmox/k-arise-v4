@@ -198,6 +198,12 @@ function racePace(basePace, distanceKm) {
   return Math.round((basePace + adj) * 100) / 100;
 }
 
+// Allure de course PREDITE par le niveau actuel (sans objectif chrono) — utilisee pour generer
+// le jour J par defaut, et pour comparer un objectif chrono declare a la realite (recalibratePlan).
+export function predictedRacePace(fitness, distanceKm) {
+  return fitness.testPace ? racePaceFromTest(fitness.testPace, distanceKm) : racePace(fitness.basePace, distanceKm);
+}
+
 // Structure concrete d'une seance de fractionne : progresse au fil du plan
 // (fractions courtes -> longues), calibree sur le budget km du jour.
 // Debutant : dose "decouverte" courte 1 sem/3 (la base reste tempo, cf. Rosenblat 2025).
@@ -230,7 +236,7 @@ export function generatePlan({ goal, raceDate, fitness, targetTimeMin }) {
   // Zones : test 5K recent (mesure maximale, fiable) > mediane d'entrainement (biaisee)
   const zones = fitness.testPace ? paceZonesFromTest(fitness.testPace) : paceZones(fitness.basePace);
   // Allure jour J PREDITE par le niveau actuel
-  const predicted = fitness.testPace ? racePaceFromTest(fitness.testPace, g.distanceKm) : racePace(fitness.basePace, g.distanceKm);
+  const predicted = predictedRacePace(fitness, g.distanceKm);
   // Objectif chrono utilisateur -> allure cible du jour J. Les allures d'ENTRAINEMENT restent
   // calees sur le niveau ACTUEL (s'entrainer a l'allure revee = blessure) ; le plan fait monter le niveau.
   const targetPace = (targetTimeMin && targetTimeMin > 0) ? Math.round((targetTimeMin / g.distanceKm) * 100) / 100 : null;
@@ -423,12 +429,29 @@ export function canIntensify(plan, runs, loadLevel) {
   return { ok: true };
 }
 
+// Regenere une semaine avec de nouvelles allures/volumes SANS perdre la progression deja
+// affichee : les semaines entierement passees sont copiees telles quelles, et les jours DEJA
+// FAITS de la semaine en cours gardent leur statut (best-effort par position — la structure
+// d'une semaine ne depend que de son numero et du niveau, stable sauf changement de palier).
+// Partagee par intensifyPlan et recalibratePlan (memes contraintes de continuite).
+function preserveProgress(oldPlan, newPlan) {
+  newPlan.generatedAt = oldPlan.generatedAt; // meme ancre : la semaine courante ne change pas de numero
+  const cw = currentWeek(oldPlan);
+  for (let i = 0; i < cw - 1 && i < newPlan.weeks.length && i < oldPlan.weeks.length; i++) {
+    newPlan.weeks[i] = oldPlan.weeks[i];
+  }
+  const oldCur = oldPlan.weeks[cw - 1], newCur = newPlan.weeks[cw - 1];
+  if (oldCur && newCur) {
+    newCur.days.forEach((d, i) => { if (oldCur.days[i]) d.done = oldCur.days[i].done; });
+  }
+  return newPlan;
+}
+
 /*
  intensifyPlan(plan, raceDate) -> nouveau plan
  A appeler seulement apres canIntensify().ok === true. Regenere le plan depuis la semaine
  courante avec une allure d'entrainement nudgee (-0.15 min/km, bornee a MIN_PACE) — un palier
- modeste, pas un saut vers l'objectif final. Les semaines DEJA TERMINEES et les jours DEJA FAITS
- de la semaine en cours sont preserves tels quels (on ne reecrit pas l'historique affiche).
+ modeste, pas un saut vers l'objectif final.
 */
 export function intensifyPlan(plan, raceDate) {
   if (!plan) return null;
@@ -436,21 +459,63 @@ export function intensifyPlan(plan, raceDate) {
   const bump = v => (v == null ? v : Math.max(MIN_PACE, Math.round((v - INTENSIFY_BUMP) * 100) / 100));
   const fitness = Object.assign({}, f, { basePace: bump(f.basePace), testPace: bump(f.testPace) });
   const targetTimeMin = plan.raceTarget ? plan.raceTarget.timeMin : null;
-  const newPlan = generatePlan({ goal: plan.goal, raceDate: raceDate || null, fitness, targetTimeMin });
-  newPlan.generatedAt = plan.generatedAt; // meme ancre : la semaine courante ne change pas de numero
+  const newPlan = preserveProgress(plan, generatePlan({ goal: plan.goal, raceDate: raceDate || null, fitness, targetTimeMin }));
   newPlan.lastIntensifiedAt = new Date().toISOString();
-
-  const cw = currentWeek(plan);
-  // semaines entierement passees : copiees telles quelles (deja faites, ne pas reecrire)
-  for (let i = 0; i < cw - 1 && i < newPlan.weeks.length && i < plan.weeks.length; i++) {
-    newPlan.weeks[i] = plan.weeks[i];
-  }
-  // semaine courante : structure regeneree (nouvelles allures), mais les jours DEJA FAITS
-  // gardent leur statut (best-effort par position — la structure d'une semaine ne depend
-  // que de son numero et du niveau, stable sauf franchissement de palier de niveau)
-  const oldCur = plan.weeks[cw - 1], newCur = newPlan.weeks[cw - 1];
-  if (oldCur && newCur) {
-    newCur.days.forEach((d, i) => { if (oldCur.days[i]) d.done = oldCur.days[i].done; });
-  }
   return newPlan;
+}
+
+/*
+ canRecalibrate(plan, runs) -> { ok: true } | { ok: false, reason }
+ Contrairement a canIntensify, pas de cooldown ni de garde-fou ACWR/douleur : recalibrer peut
+ aussi bien RALENTIR le plan que l'accelerer (ca reflete la realite mesuree, dans les deux sens),
+ donc intrinsequement plus sur qu'une intensification volontaire. Seul garde-fou : assez de
+ courses recentes pour que la mesure ait un sens (sinon on recalibrerait sur du vent).
+*/
+export function canRecalibrate(plan, runs) {
+  if (!plan) return { ok: false, reason: "Aucun plan actif." };
+  const start = new Date(plan.generatedAt).getTime();
+  const recentCount = (runs || []).filter(h => new Date(h.date).getTime() >= start).length;
+  if (recentCount < 2) return { ok: false, reason: "Pas assez de courses recentes pour recalibrer. Loggue au moins 2 sorties depuis le debut du plan." };
+  return { ok: true };
+}
+
+/*
+ recalibratePlan(plan, runs, raceDate) -> { plan: nouveauPlan, message }
+ Recalcule le niveau reel depuis TOUTES les courses recentes (Strava incluses) et regenere le
+ plan dessus. Si un objectif chrono etait fixe (plan.raceTarget), il PEUT EVOLUER selon la
+ mesure reelle (demande explicite de l'utilisateur, contrairement au comportement par defaut
+ du reste de l'app qui garde l'objectif rigide) :
+ - deja plus rapide que l'objectif -> objectif remonte vers le niveau reel (pousse plus loin)
+ - objectif devenu trop loin du niveau reel -> rapproche vers un objectif tenable (moyenne),
+   reste progressif au lieu d'abandonner l'ambition d'un coup
+ - coherent -> objectif inchange
+*/
+export function recalibratePlan(plan, runs, raceDate) {
+  if (!plan) return null;
+  const g = RUN_GOALS[plan.goal];
+  const fitness = estimateFitness(runs, null);
+  const predicted = predictedRacePace(fitness, g.distanceKm);
+
+  let targetTimeMin = null;
+  let message;
+  if (plan.raceTarget) {
+    const oldPace = plan.raceTarget.pace;
+    if (predicted <= oldPace - 0.15) {
+      const newPace = Math.round(predicted * 100) / 100;
+      targetTimeMin = Math.round(newPace * g.distanceKm);
+      message = `Tu es deja plus rapide que ton objectif initial : nouvel objectif ${targetTimeMin} min (${formatPace(newPace)}).`;
+    } else if (predicted >= oldPace + 0.3) {
+      const newPace = Math.round(((oldPace + predicted) / 2) * 100) / 100;
+      targetTimeMin = Math.round(newPace * g.distanceKm);
+      message = `Ton objectif initial est loin de ton allure actuelle : objectif ajuste a ${targetTimeMin} min (${formatPace(newPace)}) pour rester progressif.`;
+    } else {
+      targetTimeMin = plan.raceTarget.timeMin;
+      message = "Allures recalibrees sur tes dernieres performances, objectif inchange : toujours coherent.";
+    }
+  } else {
+    message = "Allures recalibrees sur tes dernieres performances.";
+  }
+
+  const newPlan = preserveProgress(plan, generatePlan({ goal: plan.goal, raceDate: raceDate || null, fitness, targetTimeMin }));
+  return { plan: newPlan, message };
 }
