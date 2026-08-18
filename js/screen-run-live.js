@@ -99,8 +99,21 @@ function haversineKm(a, b) {
 }
 
 let wakeLock = null;
+let wakeLockWarned = false;
 async function acquireWakeLock() {
-  try { if ("wakeLock" in navigator) wakeLock = await navigator.wakeLock.request("screen"); } catch (e) {}
+  if (!("wakeLock" in navigator)) {
+    if (!wakeLockWarned) { wakeLockWarned = true; el("rl-status").textContent = "ECRAN : maintien impossible sur ce navigateur (verrouillage manuel = arret du tracking)"; }
+    return;
+  }
+  try {
+    wakeLock = await navigator.wakeLock.request("screen");
+    // l'OS peut revoquer le verrou (economie batterie) sans passer par visibilitychange : on le reprend aussitot
+    wakeLock.addEventListener("release", () => {
+      if (running && document.visibilityState === "visible") acquireWakeLock();
+    });
+  } catch (e) {
+    if (!wakeLockWarned) { wakeLockWarned = true; el("rl-status").textContent = "ECRAN : maintien refuse (" + e.name + ")"; }
+  }
 }
 
 /*
