@@ -50,7 +50,10 @@ function speak(msg, minGapMs = 15000) {
   } catch (e) { /* voix indisponible : silencieux */ }
 }
 
-// Phrases d'encouragement variees (evite l'effet robotique d'un message unique repete)
+// Phrases d'encouragement variees (evite l'effet robotique d'un message unique repete).
+// Registre mele calme technique et intensite mentale directe (inspire de discours motivationnels
+// type David Goggins : discipline, refus de l'excuse) — jamais sa voix (impossible et non souhaite
+// en PWA sans cloner une personne reelle), juste ce registre en francais.
 const ENCOURAGEMENTS = [
   "Beau rythme, continue comme ça.",
   "Solide, garde ce tempo.",
@@ -59,7 +62,15 @@ const ENCOURAGEMENTS = [
   "Ça avance bien, reste concentré.",
   "Bonne dynamique, ne lâche rien.",
   "Respiration calme, foulée régulière.",
-  "Tu gères, continue sur cette lancée."
+  "Tu gères, continue sur cette lancée.",
+  "Ton esprit veut s'arrêter avant ton corps. Ignore-le.",
+  "Personne ne viendra courir à ta place. Continue.",
+  "La difficulté d'aujourd'hui construit le mental de demain.",
+  "L'excuse qui vient de te traverser l'esprit, dépasse-la.",
+  "Le confort ne t'a jamais rendu plus fort. Avance.",
+  "Reste dur, ne lâche rien.",
+  "Chaque foulée compte. Reste concentré.",
+  "Tu es capable de plus que ce que tu ressens là."
 ];
 let lastPhraseIdx = -1;
 function randomEncouragement() {

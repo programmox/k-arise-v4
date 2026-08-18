@@ -1,6 +1,6 @@
 // K-Arise - quete express : config, apercu, lecteur chrono, bilan, fin
 import { getState, recoveryAdvice, recordSession, setActiveSession, getActiveSession, clearActiveSession, muscleDebt, interferenceForLegs } from "./store.js";
-import { loadExercises, buildSession, toPhaseSequence, videoUrl, exoImageUrl, MUSCLE_LABELS, EQUIPMENT_LABELS, GOAL_CHOICES } from "./engine.js";
+import { loadExercises, buildSession, toPhaseSequence, videoUrl, exoImageUrl, MUSCLE_LABELS, EQUIPMENT_LABELS, GOAL_CHOICES, stretchesForMuscles } from "./engine.js";
 import { PhaseTimer, fmt } from "./timer.js";
 import { app, esc, toast, panel, go, navTo, setHeader, showSystemEvents, stepper, exoFigure, syncFigure } from "./ui.js";
 
@@ -58,7 +58,7 @@ export function renderExpress() {
     btn.disabled = true; btn.innerHTML = '<i class="ti ti-loader-2"></i> GENERATION...';
     try {
       await loadExercises();
-      const session = buildSession({ targets, minutes, equipment: s.equipment, profile: s.profile, exoState: s.exoState });
+      const session = buildSession({ targets, minutes, equipment: s.equipment, profile: s.profile, exoState: s.exoState, kettlebellOnly: s.settings.kettlebellOnly });
       let advice = recoveryAdvice(targets);
       // interference course -> muscu : une course de qualite < 24h charge deja les jambes
       const inter = interferenceForLegs(targets);
@@ -165,6 +165,10 @@ export function renderSessionPlayer(session, startIndex = 0) {
     </figure>
     <div class="center" style="font-size:12px;margin-top:4px;color:var(--cyan-soft)" id="sp-sub"></div>
     <div class="center faint" style="font-size:12px;margin-top:4px" id="sp-next"></div>
+    <div id="sp-nextprev" class="sp-nextprev" style="display:none">
+      <img id="sp-nextprev-img" alt="" onerror="this.style.display='none'" />
+      <span id="sp-nextprev-name"></span>
+    </div>
 
     <div class="sp-coach" id="sp-coach"></div>
 
@@ -186,6 +190,18 @@ export function renderSessionPlayer(session, startIndex = 0) {
   const figEl = document.getElementById("sp-figure");
   const coachEl = document.getElementById("sp-coach");
   const toggleBtn = document.getElementById("sp-toggle");
+  const nextPrevEl = document.getElementById("sp-nextprev");
+  const nextPrevImg = document.getElementById("sp-nextprev-img");
+  const nextPrevName = document.getElementById("sp-nextprev-name");
+
+  // Prochain exercice DIFFERENT (saute les autres series du meme exo et les repos) : utile pour
+  // preparer la bonne kettlebell / se projeter, contrairement a "A suivre" qui montre la phase brute.
+  function nextDistinctExo(idx) {
+    for (let j = idx + 1; j < phases.length; j++) {
+      if (phases[j].kind === "work" && phases[j].exo.id !== phases[idx].exo.id) return phases[j].exo;
+    }
+    return null;
+  }
 
   function renderPhase(p, idx) {
     const isRest = p.kind === "rest";
@@ -212,6 +228,17 @@ export function renderSessionPlayer(session, startIndex = 0) {
     subEl.innerHTML = isRest ? "" : (p.repsBased ? `${p.reps} reps${p.weight != null ? " @ " + p.weight + "kg" : ""}${p.tempo ? " &middot; " + esc(p.tempo) : ""}` : "tiens la position");
     const nxt = phases[idx + 1];
     nextEl.textContent = nxt ? "A suivre : " + (nxt.kind === "rest" ? "repos" : nxt.name) : "Derniere phase";
+    // Preview du prochain exercice DIFFERENT (image + nom) : masque si c'est encore le meme exo
+    // (series suivantes) ou si c'est la fin de la seance
+    const nextExo = nextDistinctExo(idx);
+    if (nextPrevEl && nextExo) {
+      nextPrevImg.style.display = "";
+      nextPrevImg.src = exoImageUrl(nextExo);
+      nextPrevName.textContent = "Ensuite : " + nextExo.name;
+      nextPrevEl.style.display = "flex";
+    } else if (nextPrevEl) {
+      nextPrevEl.style.display = "none";
+    }
   }
 
   function setRing(remaining, total) {
@@ -338,11 +365,13 @@ export function renderBilan(session, realMin) {
     }));
     const durationMin = Math.max(1, Math.round(num("bilan-min", measuredMin)));
     const result = recordSession({ type: "express", durationMin, exercises: warmEntries.concat(mainEntries) });
-    renderFinish(result);
+    renderFinish(result, session.main.map(b => b.exo.primaryMuscle));
   });
 }
 
-export function renderFinish(result) {
+// primaryMuscles (optionnel) : muscles principaux VRAIMENT travailles (session.main), pour
+// suggerer des etirements adaptes. Absent pour d'anciens appelants -> pas de panneau etirements.
+export function renderFinish(result, primaryMuscles) {
   setHeader("QUETE TERMINEE", false);
   const prHtml = result.prs.length
     ? `<div class="center mt24"><div class="white" style="font-size:15px"><i class="ti ti-trophy green"></i> NOUVEAU RECORD</div>${result.prs.map(p => `<div class="green" style="font-size:13px;margin-top:4px">${esc(p.name)} : ${esc(p.label)}</div>`).join("")}</div>`
@@ -353,6 +382,18 @@ export function renderFinish(result) {
           ? `<div class="hint">${esc(c.name)} : <span class="green">${esc(c.note)}</span></div>`
           : `<div class="hint">${esc(c.name)} : ${c.from} &rarr; <span class="green">${c.to}</span> ${esc(c.unit)}</div>`).join("")}`
     : "";
+
+  const stretches = stretchesForMuscles(primaryMuscles);
+  const stretchHtml = stretches.length ? panel(`
+    <div class="section-label"><i class="ti ti-stretching"></i> ETIREMENTS ADAPTES A CETTE SEANCE (5 MIN)</div>
+    <div class="hint mb8">Cible les muscles que tu viens vraiment de travailler. Muscles chauds = meilleur relachement.</div>
+    ${stretches.map(st => `
+      <div style="padding:7px 0;border-bottom:1px solid var(--line)">
+        <div class="row"><span class="white" style="font-size:13px">${esc(st.name)}</span><span class="faint" style="font-size:11px">${st.sec}s</span></div>
+        ${exoFigure(st.img, st.img, st.name)}
+        <div class="hint faint">${esc(st.cue)}</div>
+      </div>`).join("")}
+  `) : "";
 
   app().innerHTML = panel(`
     <div class="center notif-flash">
@@ -366,7 +407,8 @@ export function renderFinish(result) {
     ${prHtml}
     ${changeHtml}
     <div class="hint center mt16">Bilan enregistre. Stats, retards et difficulte mis a jour.</div>
-    <button class="btn green-btn mt24" id="fin-status"><i class="ti ti-check"></i> RETOUR AU STATUT</button>
+  `) + stretchHtml + panel(`
+    <button class="btn green-btn" id="fin-status"><i class="ti ti-check"></i> RETOUR AU STATUT</button>
     <button class="btn ghost mt8" id="fin-express"><i class="ti ti-bolt"></i> Nouvelle quete</button>
   `);
 

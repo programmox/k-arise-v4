@@ -566,6 +566,131 @@
         "Bassin stable, ne monte pas les fesses."
       ],
       "safety": "Garde le gainage. Ralentis le rythme plutot que de casser la posture."
+    },
+    {
+      "id": "kb-overhead-press",
+      "name": "Developpe militaire Kettlebell",
+      "category": "epaules",
+      "muscles": ["epaules", "bras", "core"],
+      "primaryMuscle": "epaules",
+      "equipment": ["kettlebell"],
+      "type": "reps",
+      "level": 2,
+      "efficacy": 9,
+      "defaultReps": 8,
+      "tempo": "pousse 1s, descends 2s",
+      "rest": 60,
+      "videoQuery": "kettlebell overhead press strict form",
+      "cues": [
+        "Kettlebell au rack (contre l'avant-bras), coude sous le poignet.",
+        "Pousse a la verticale, biceps colle a l'oreille en fin de mouvement.",
+        "Gaine le tronc, evite de cambrer le bas du dos."
+      ],
+      "safety": "Change de bras a chaque serie. Reduis la charge si l'epaule accroche en fin d'amplitude."
+    },
+    {
+      "id": "kb-floor-press",
+      "name": "Developpe couche au sol Kettlebell",
+      "category": "pectoraux",
+      "muscles": ["pectoraux", "bras", "epaules"],
+      "primaryMuscle": "pectoraux",
+      "equipment": ["kettlebell"],
+      "type": "reps",
+      "level": 2,
+      "efficacy": 8,
+      "defaultReps": 10,
+      "tempo": "descends 2s, pousse 1s",
+      "rest": 55,
+      "videoQuery": "kettlebell floor press form",
+      "cues": [
+        "Allonge au sol, genoux plies, kettlebell tenue au-dessus de l'epaule.",
+        "Descends jusqu'a ce que le coude touche le sol, sans a-coup.",
+        "Pousse a la verticale en expirant, poignet toujours au-dessus du coude."
+      ],
+      "safety": "Le sol limite l'amplitude et protege l'epaule. Change de bras a chaque serie."
+    },
+    {
+      "id": "kb-halo",
+      "name": "Halo Kettlebell",
+      "category": "core",
+      "muscles": ["obliques", "epaules", "core"],
+      "primaryMuscle": "obliques",
+      "equipment": ["kettlebell"],
+      "type": "reps",
+      "level": 2,
+      "efficacy": 7,
+      "defaultReps": 10,
+      "tempo": "controle, 1 tour = 1 rep",
+      "rest": 40,
+      "videoQuery": "kettlebell halo form",
+      "cues": [
+        "Kettlebell tenue par les cornes pres de la poitrine.",
+        "Fais-la tourner autour de la tete, coudes proches, tronc gaine.",
+        "Alterne le sens a chaque serie."
+      ],
+      "safety": "Mouvement lent et controle, jamais de a-coup pres du visage. Charge legere pour commencer."
+    },
+    {
+      "id": "kb-lunge",
+      "name": "Fente arriere Kettlebell",
+      "category": "jambes",
+      "muscles": ["jambes", "fessiers", "core"],
+      "primaryMuscle": "jambes",
+      "equipment": ["kettlebell"],
+      "type": "reps",
+      "level": 2,
+      "efficacy": 9,
+      "defaultReps": 10,
+      "tempo": "descends 2s, monte 1s",
+      "rest": 55,
+      "videoQuery": "kettlebell reverse lunge goblet form",
+      "cues": [
+        "Kettlebell en goblet contre la poitrine, grand pas en arriere.",
+        "Genou avant aligne avec le pied, genou arriere frole le sol.",
+        "Pousse par le talon avant pour revenir. Alterne les jambes."
+      ],
+      "safety": "Genou avant ne doit jamais depasser largement la pointe du pied. Equilibre avant vitesse."
+    },
+    {
+      "id": "kb-farmer-carry",
+      "name": "Farmer Carry Kettlebell",
+      "category": "dos",
+      "muscles": ["dos", "core", "bras"],
+      "primaryMuscle": "dos",
+      "equipment": ["kettlebell"],
+      "type": "interval",
+      "level": 1,
+      "efficacy": 8,
+      "defaultWork": 40,
+      "rest": 45,
+      "videoQuery": "farmers carry kettlebell form",
+      "cues": [
+        "Une kettlebell (ou deux) le long du corps, epaules basses et en arriere.",
+        "Marche a pas normaux, tronc gaine, ne penche pas d'un cote.",
+        "Respiration reguliere, regard droit devant."
+      ],
+      "safety": "Pose immediatement si le grip lache plutot que de laisser tomber brutalement. Excellent pour la posture."
+    },
+    {
+      "id": "kb-curl",
+      "name": "Curl biceps Kettlebell",
+      "category": "bras",
+      "muscles": ["bras"],
+      "primaryMuscle": "bras",
+      "equipment": ["kettlebell"],
+      "type": "reps",
+      "level": 1,
+      "efficacy": 6,
+      "defaultReps": 12,
+      "tempo": "monte 1s, descends 2s",
+      "rest": 40,
+      "videoQuery": "kettlebell bicep curl form",
+      "cues": [
+        "Kettlebell tenue par la corne, bras tendu, coude colle au corps.",
+        "Monte en pliant le coude uniquement, epaule immobile.",
+        "Descente lente et controlee jusqu'a bras tendu."
+      ],
+      "safety": "Ne balance pas le dos pour tricher la fin du mouvement. Change de bras a chaque serie."
     }
   ]
 }

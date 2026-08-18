@@ -1,5 +1,5 @@
 // K-Arise - service worker : cache l'app pour un fonctionnement hors-ligne
-const CACHE = "karise2-v6"; // prefixe "karise2-" : ne touche jamais aux caches de la V1
+const CACHE = "karise2-v7"; // prefixe "karise2-" : ne touche jamais aux caches de la V1
 const ASSETS = [
   "./index.html",
   "./css/style.css",

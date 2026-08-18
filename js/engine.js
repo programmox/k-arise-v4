@@ -143,10 +143,12 @@ function makeBlock(exo, sets, bm, exoState) {
 }
 
 /*
- buildSession({ targets, minutes, equipment, profile })
+ buildSession({ targets, minutes, equipment, profile, kettlebellOnly })
+ kettlebellOnly : ne retient dans le CORPS de seance que les exos necessitant une kettlebell
+ (l'echauffement reste mobilite/poids du corps, pas d'equivalent kettlebell pertinent).
  Retour : { warmup:[block], main:[block], totalMin, targets }
 */
-export function buildSession({ targets, minutes, equipment, profile, exoState }) {
+export function buildSession({ targets, minutes, equipment, profile, exoState, kettlebellOnly }) {
   const ex = allExercises();
   const bm = (profile && profile.benchmarks) || {};
   const xs = exoState || {};
@@ -165,13 +167,16 @@ export function buildSession({ targets, minutes, equipment, profile, exoState })
   let used = warmup.reduce((t, w) => t + blockSeconds(w.exo, w.reps, w.work) * w.sets, 0);
 
   // 2) Corps de seance
+  const isKb = e => e.equipment && e.equipment.includes("kettlebell");
   let pool = ex
     .filter(e => e.level <= maxLevel && equipmentOk(e, equipment) && matchesTargets(e, targets))
     .filter(e => !warmup.some(w => w.exo.id === e.id))
+    .filter(e => !kettlebellOnly || isKb(e))
     .sort((a, b) => scoreFor(b, targets, bm) - scoreFor(a, targets, bm));
 
   if (pool.length === 0) {
-    pool = ex.filter(e => e.level <= maxLevel && (!e.equipment || e.equipment.length === 0) && matchesTargets(e, targets))
+    pool = ex.filter(e => e.level <= maxLevel && matchesTargets(e, targets) &&
+               (kettlebellOnly ? isKb(e) : (!e.equipment || e.equipment.length === 0)))
              .sort((a, b) => scoreFor(b, targets, bm) - scoreFor(a, targets, bm));
   }
 
@@ -192,7 +197,7 @@ export function buildSession({ targets, minutes, equipment, profile, exoState })
   }
 
   if (main.length === 0) {
-    ex.filter(e => e.level <= maxLevel && (!e.equipment || e.equipment.length === 0))
+    ex.filter(e => e.level <= maxLevel && (kettlebellOnly ? isKb(e) : (!e.equipment || e.equipment.length === 0)))
       .sort((a, b) => (b.efficacy || 0) - (a.efficacy || 0))
       .slice(0, 3)
       .forEach(exo => main.push(makeBlock(exo, sets, bm, xs)));
@@ -215,6 +220,38 @@ export function rebuildSession(entries, profile, exoState) {
   const totalSec = main.reduce((t, b) => t + blockSeconds(b.exo, b.reps, b.work) * b.sets, 0);
   const targets = [...new Set(main.map(b => b.exo.primaryMuscle))];
   return { warmup: [], main, targets, totalMin: Math.round(totalSec / 60) };
+}
+
+// ---------- Etirements post-seance (adaptes aux muscles REELLEMENT travailles) ----------
+// Meme logique que la recuperation course a pied : la recup fait partie de l'entrainement.
+// img reutilise les assets existants (assets/exo/st-*.webp, couch-stretch.webp) quand pertinent ;
+// sinon chemin plausible non garanti -> l'figure se masque proprement (onerror), jamais d'erreur visible.
+export const MUSCU_STRETCHES = {
+  jambes: { name: "Etirement quadriceps", cue: "Talon vers la fesse, genoux serres, bassin neutre. 30s par jambe.", sec: 30, img: "assets/exo/st-quadriceps.webp" },
+  fessiers: { name: "Etirement fessiers (chiffre 4)", cue: "Allonge, cheville sur le genou oppose, tire la cuisse vers toi.", sec: 30, img: "assets/exo/st-fessiers.webp" },
+  mollets: { name: "Etirement mollets", cue: "Jambe arriere tendue, talon au sol, pousse le mur. 30s par jambe.", sec: 30, img: "assets/exo/st-mollets.webp" },
+  "mobilite-genou": { name: "Etirement quadriceps", cue: "Talon vers la fesse, genoux serres, bassin neutre. 30s par jambe.", sec: 30, img: "assets/exo/st-quadriceps.webp" },
+  "mobilite-hanche": { name: "Etirement flechisseur de hanche (couch stretch)", cue: "Un genou au sol, tibia contre un mur derriere, bascule le bassin.", sec: 30, img: "assets/exo/couch-stretch.webp" },
+  dos: { name: "Etirement dos (chat-vache)", cue: "A quatre pattes, alterne dos rond et dos creux, lentement, 8-10 cycles.", sec: 30, img: "assets/exo/st-dos.webp" },
+  lombaires: { name: "Etirement lombaires (genoux vers la poitrine)", cue: "Allonge sur le dos, ramene les deux genoux vers la poitrine, bascule doucement.", sec: 30, img: "assets/exo/st-lombaires.webp" },
+  epaules: { name: "Etirement epaules (bras croise)", cue: "Bras tendu devant, tire-le vers l'autre epaule avec l'avant-bras oppose. 20s par cote.", sec: 20, img: "assets/exo/st-epaules.webp" },
+  pectoraux: { name: "Etirement pectoraux (encadrement de porte)", cue: "Avant-bras contre un mur ou une porte, tourne le buste a l'oppose. 20s par cote.", sec: 20, img: "assets/exo/st-pectoraux.webp" },
+  bras: { name: "Etirement triceps", cue: "Bras leve, coude plie derriere la tete, pousse doucement avec l'autre main. 20s par bras.", sec: 20, img: "assets/exo/st-bras.webp" },
+  abdos: { name: "Etirement abdos (cobra)", cue: "Allonge sur le ventre, pousse le buste vers le haut, bassin reste au sol.", sec: 25, img: "assets/exo/st-abdos.webp" },
+  core: { name: "Etirement abdos (cobra)", cue: "Allonge sur le ventre, pousse le buste vers le haut, bassin reste au sol.", sec: 25, img: "assets/exo/st-abdos.webp" },
+  obliques: { name: "Etirement obliques (flexion laterale)", cue: "Debout, bras leve, incline le buste sur le cote sans te pencher en avant. 20s par cote.", sec: 20, img: "assets/exo/st-obliques.webp" }
+};
+
+// primaryMuscles = liste des muscles principaux VRAIMENT travailles (echauffement exclu, c'est
+// le corps de seance qui determine la fatigue reelle). Deduplique, retourne max 5 etirements.
+export function stretchesForMuscles(primaryMuscles) {
+  const seen = new Set();
+  const out = [];
+  for (const m of [...new Set(primaryMuscles || [])]) {
+    const st = MUSCU_STRETCHES[m];
+    if (st && !seen.has(st.name)) { seen.add(st.name); out.push(st); }
+  }
+  return out.slice(0, 5);
 }
 
 // Sequence de phases pour le chrono

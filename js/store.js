@@ -32,7 +32,7 @@ const DEFAULT_STATE = {
   exoState: {},         // progression par exo : id -> {reps, work, weight, prReps, prWork, prWeight, lastRpe}
   titles: [],           // titres debloques (ids)
   activeSession: null,  // seance en cours (mise en pause) : { session, index, savedAt }
-  settings: { sound: true, vibration: true, autoBackup: true, showImages: true, hiddenExo: {} }, // chrono + backup + visuels (hiddenExo : images cachees par exercice)
+  settings: { sound: true, vibration: true, autoBackup: true, showImages: true, hiddenExo: {}, kettlebellOnly: false, kbWeights: [8, 12, 16] }, // chrono + backup + visuels + muscu (kettlebellOnly : ne generer que des exos kettlebell ; kbWeights : paliers de charge possedes)
   stats: { force: 5, mobilite: 5, endurance: 5, core: 5, discipline: 5 },
   xp: 0,
   energy: 100,          // 0-100, recuperation simulee
@@ -311,7 +311,13 @@ function progressEntry(exoState, entry) {
       st.reps = next;
       if (e.weight != null) st.weight = e.weight;
       if (e.weight != null && e.rpe === "facile" && next >= 18) {
-        changes.push({ name: e.name, note: "passe au cran de kettlebell superieur" });
+        // Suggere le PROCHAIN poids reellement possede (settings.kbWeights, ex. [8,12,16]) plutot
+        // qu'un "cran superieur" abstrait — l'utilisateur sait immediatement quelle kettlebell prendre.
+        const tiers = (getState().settings.kbWeights || []).slice().sort((a, b) => a - b);
+        const idx = tiers.indexOf(e.weight);
+        const nextW = idx >= 0 && idx < tiers.length - 1 ? tiers[idx + 1] : null;
+        st.reps = 8; // reset a une base raisonnable sur la nouvelle charge
+        changes.push({ name: e.name, note: nextW ? `passe au ${nextW} kg` : "passe au cran de kettlebell superieur" });
       } else if (next !== prev) {
         changes.push({ name: e.name, from: prev, to: next, unit: "reps" });
       }

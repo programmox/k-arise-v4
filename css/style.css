@@ -237,6 +237,10 @@ figure.img-off .fig-toggle { color: var(--accent); border-color: var(--accent-bo
 .exo-figure img { display: block; width: 100%; max-height: 180px; object-fit: contain; border: 1px solid var(--line); border-radius: 4px; background: var(--track); }
 .sp-figure { margin: 10px auto 0; max-width: 240px; }
 .sp-figure img { display: block; width: 100%; max-height: 200px; object-fit: contain; border: 1px solid var(--line); border-radius: 6px; background: var(--track); }
+/* Preview du prochain exercice (different du courant) pendant le chrono : petite vignette + nom */
+.sp-nextprev { align-items: center; justify-content: center; gap: 8px; margin: 10px auto 0; padding: 6px 10px; border: 1px solid var(--line); border-radius: 4px; max-width: fit-content; }
+.sp-nextprev img { width: 32px; height: 32px; object-fit: contain; border-radius: 3px; background: var(--track); flex-shrink: 0; }
+.sp-nextprev span { font-size: 11px; color: var(--text-dim); }
 .sp-coach { margin: 12px 0 0; }
 .sp-coach .sp-cues { list-style: none; margin: 0 0 8px; padding: 0; font-size: 11px; color: var(--text-dim); line-height: 1.6; }
 .sp-coach .sp-cues li { position: relative; padding-left: 16px; margin-bottom: 2px; }

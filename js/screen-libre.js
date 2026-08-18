@@ -91,5 +91,5 @@ function saveLibre() {
   });
   const durationMin = Math.max(1, Math.round(num("libre-min", 20)));
   const result = recordSession({ type: "libre", durationMin, exercises });
-  renderFinish(result);
+  renderFinish(result, exercises.map(e => e.primaryMuscle));
 }
