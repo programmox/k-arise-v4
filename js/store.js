@@ -463,7 +463,10 @@ export function deleteSession(index) {
 // le filtre de mergeDefaults et tous les iterateurs d'historique en dependent.
 function normalizeRunEntry(data) {
   const distanceKm = Math.max(0.1, Number(data.distanceKm) || 0);
-  const durationMin = Math.max(1, Math.round(Number(data.durationMin) || 0));
+  // durationSec (saisie h:mm:ss, chrono GPS) : allure exacte a la seconde ; durationMin reste entier
+  const durationSec = Number(data.durationSec) > 0 ? Math.round(Number(data.durationSec)) : null;
+  const durationMin = Math.max(1, Math.round(durationSec ? durationSec / 60 : Number(data.durationMin) || 0));
+  const exactMin = durationSec ? durationSec / 60 : durationMin;
   return {
     date: data.date || new Date().toISOString(),
     type: "run",
@@ -473,7 +476,9 @@ function normalizeRunEntry(data) {
     exercises: [],
     run: {
       distanceKm: Math.round(distanceKm * 100) / 100,
-      paceMinKm: Math.round((durationMin / distanceKm) * 100) / 100,
+      paceMinKm: Math.round((exactMin / distanceKm) * 100) / 100,
+      durationSec,
+      app: data.app ?? null,            // saisie manuelle : appli/outil d'origine (autre-appli, chrono...)
       avgHr: data.avgHr ?? null,
       elevation: data.elevation ?? null,
       kind: data.kind || null,
@@ -507,9 +512,13 @@ export function recordRun(data) {
   const before = deriveSnapshot();
 
   const entry = normalizeRunEntry(data);
-  s.history.unshift(entry);
+  // Insertion a sa place chronologique (course saisie apres coup = date passee) : l'historique doit
+  // rester trie recent -> ancien (trainingLoad, painStatus, adaptPlan en dependent)
+  const t = new Date(entry.date).getTime();
+  const pos = s.history.findIndex(h => new Date(h.date).getTime() <= t);
+  s.history.splice(pos === -1 ? s.history.length : pos, 0, entry);
 
-  const prevBest = bestKnownPace(s.history, true);
+  const prevBest = bestKnownPace(s.history.filter(h => h !== entry));
   const isPacePr = (entry.run.distanceKm >= 3) && prevBest != null && entry.run.paceMinKm < prevBest;
 
   recomputeDerived();
@@ -543,7 +552,7 @@ function findLocalDuplicate(history, stravaData) {
   return history.find(h => {
     if (h.type !== "run" || !h.run || h.stravaId != null) return false;
     const t = new Date(h.date).getTime();
-    if (t < startMs || t > windowEndMs) return false;
+    if (t < startMs - 3600000 || t > windowEndMs) return false; // -1h : saisie manuelle datee a l'heure de depart (arrondie)
     const ratio = h.run.distanceKm / stravaData.distanceKm;
     return ratio > 0.8 && ratio < 1.2;
   });
@@ -621,6 +630,14 @@ export function findDuplicateRunPairs() {
 
 export function getRuns() {
   return getState().history.filter(h => h.type === "run" && h.run);
+}
+
+// Saisie manuelle : course deja presente (importee de Strava ou deja saisie) ? +-4h, distance +-20%
+export function findSimilarRun(data) {
+  const t = new Date(data.date).getTime();
+  return getRuns().find(h =>
+    Math.abs(new Date(h.date).getTime() - t) <= 4 * 3600000 &&
+    Math.abs(h.run.distanceKm - data.distanceKm) <= data.distanceKm * 0.2) || null;
 }
 
 // ---------- Energie / recuperation globale ----------

@@ -6,6 +6,7 @@ import { getState, recordRun, setSetting } from "./store.js";
 import { formatPace, paceToKmh, KIND_LABELS, STRETCHES, WARMUP_RUN, negativeSplitAnalysis, hrFeedback, estimateFcMax, paceZone, paceCoachStep, coachMessage, paceSpeech } from "./running.js";
 import { app, esc, toast, panel, navTo, setHeader, showSystemEvents, exoFigure } from "./ui.js";
 import { computeNeeds } from "./nutrition.js";
+import { keepAwake, releaseAwake, onAwakeChange, awakeStatus } from "./wakelock.js";
 
 // ---------- Voix ----------
 // Limite honnete des PWA : SpeechSynthesis (comme le GPS) est suspendue par Android/iOS
@@ -108,36 +109,13 @@ function haversineKm(a, b) {
   return 2 * R_EARTH * Math.asin(Math.sqrt(s));
 }
 
-let wakeLock = null;
-let wakeLockWarned = false;
-// Etat au niveau MODULE : les listeners wake lock vivent hors de renderRunLive. (Avant la V4 ils
-// lisaient `running`/`el`, locaux a renderRunLive -> ReferenceError, chrono bloque sans wake lock.)
-let liveRunning = false;
-function setLiveStatus(msg) {
-  const n = document.getElementById("rl-status");
-  if (n) n.textContent = msg;
+// Indicateur ecran, visible en permanence : en courant on ne peut pas verifier soi-meme
+function awakeLabel(st) {
+  if (!st.supported) return { txt: "ECRAN : maintien impossible sur ce navigateur. Regle la mise en veille du telephone sur 10 min.", color: "var(--orange)" };
+  if (st.active) return { txt: "ECRAN MAINTENU ALLUME", color: "var(--green)" };
+  if (st.error) return { txt: `ECRAN : maintien refuse (${st.error}), nouvelle tentative...`, color: "var(--orange)" };
+  return { txt: "ECRAN : activation du maintien...", color: "var(--text-faint)" };
 }
-
-async function acquireWakeLock() {
-  if (!("wakeLock" in navigator)) {
-    if (!wakeLockWarned) { wakeLockWarned = true; setLiveStatus("ECRAN : maintien impossible sur ce navigateur (verrouillage manuel = arret du tracking)"); }
-    return;
-  }
-  try {
-    wakeLock = await navigator.wakeLock.request("screen");
-    // l'OS peut revoquer le verrou (economie batterie) sans passer par visibilitychange : on le reprend aussitot
-    wakeLock.addEventListener("release", () => {
-      if (liveRunning && document.visibilityState === "visible") acquireWakeLock();
-    });
-  } catch (e) {
-    if (!wakeLockWarned) { wakeLockWarned = true; setLiveStatus("ECRAN : maintien refuse (" + e.name + ")"); }
-  }
-}
-
-// Android relache le verrou en arriere-plan : on le reprend au retour (UN listener, pas un par course)
-document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState === "visible" && liveRunning) acquireWakeLock();
-});
 
 /*
  renderRunLive(workout?, planWeek?, planDay?)
@@ -157,6 +135,7 @@ export function renderRunLive(workout = null, planWeek = null, planDay = null) {
 
   app().innerHTML = panel(`
     <div class="center"><div class="system-tag" id="rl-status">EN ATTENTE DU GPS...</div></div>
+    <div class="center" id="rl-awake" style="font-size:11px;letter-spacing:1px;margin-top:6px"></div>
     <div class="timer-wrap">
       <div class="timer-clock" id="rl-clock">0:00</div>
       <div class="row gap12 mt12" style="text-align:center">
@@ -184,7 +163,7 @@ export function renderRunLive(workout = null, planWeek = null, planDay = null) {
     </div>
     <div class="row mt12" style="padding:4px 0"><span class="dim" style="font-size:12px"><i class="ti ti-volume"></i> Coach vocal</span>
       <button class="chip ${voiceOn ? "on" : ""}" id="rl-voice">${voiceOn ? "ACTIVE" : "COUPE"}</button></div>
-    <div class="hint faint mt8"><i class="ti ti-alert-triangle"></i> L'ecran doit rester allume pendant la course (le GPS se coupe si le telephone est verrouille). Mets la luminosite au minimum.</div>
+    <div class="hint faint mt8"><i class="ti ti-device-mobile"></i> K-Arise garde l'ecran allume des maintenant et jusqu'a la fin de la course, sans rien toucher. N'appuie pas sur le bouton marche/arret : ca eteint l'ecran quand meme et coupe GPS + voix. Luminosite au minimum pour la batterie.</div>
   `) + `<div id="rl-warmup">${panel(`
     <div class="section-label"><i class="ti ti-flame"></i> ECHAUFFEMENT AVANT DE PARTIR (~5 MIN)</div>
     <div class="hint mb8">Muscles et articulations prets = allure plus fluide et moins de blessures. Fais-le pendant que le GPS accroche.</div>
@@ -212,6 +191,26 @@ export function renderRunLive(workout = null, planWeek = null, planDay = null) {
   let lastCoachT = -1e9;     // derniere alerte du coach (s de course), pour espacer les encouragements
 
   const el = id => document.getElementById(id);
+
+  // Ecran maintenu allume DES l'ouverture (echauffement + attente GPS compris), pas seulement au depart
+  const paintAwake = st => {
+    const n = el("rl-awake");
+    if (!n) return;
+    const a = awakeLabel(st);
+    n.textContent = a.txt;
+    n.style.color = a.color;
+  };
+  const offAwake = onAwakeChange(paintAwake);
+  paintAwake(awakeStatus());
+  keepAwake();
+  // Quitter l'ecran sans avoir lance la course : on rend la mise en veille normale au telephone
+  const onLeave = () => {
+    if (startedAt) return; // course lancee : on garde l'ecran allume meme si on change d'onglet
+    releaseAwake();
+    offAwake();
+    window.removeEventListener("hashchange", onLeave);
+  };
+  window.addEventListener("hashchange", onLeave);
 
   // allure glissante sur ~45s (lissee, ignore le bruit GPS)
   function rollingPace() {
@@ -330,15 +329,13 @@ export function renderRunLive(workout = null, planWeek = null, planDay = null) {
         speak((workout ? `C'est parti. Objectif ${workout.km} kilomètres.` : "C'est parti.") + tgt, 0);
       }
       running = true;
-      liveRunning = true;
-      await acquireWakeLock();
+      keepAwake();
       tickInt = setInterval(() => { elapsed++; el("rl-clock").textContent = fmtClock(elapsed); }, 1000);
       el("rl-toggle").innerHTML = '<i class="ti ti-player-pause"></i> PAUSE';
       el("rl-stop").disabled = false;
       const wu = el("rl-warmup"); if (wu) wu.style.display = "none"; // echauffement fait, on degage l'ecran
     } else {
-      running = false;
-      liveRunning = false;
+      running = false; // pause : l'ecran reste allume (tu vas reprendre)
       clearInterval(tickInt);
       el("rl-toggle").innerHTML = '<i class="ti ti-player-play"></i> REPRENDRE';
       el("rl-status").textContent = "EN PAUSE";
@@ -364,16 +361,17 @@ export function renderRunLive(workout = null, planWeek = null, planDay = null) {
       if (!confirm("Course tres courte (GPS a peine demarre). Enregistrer quand meme ?")) return;
     }
     running = false;
-    liveRunning = false;
     clearInterval(tickInt);
     if (watchId != null) navigator.geolocation.clearWatch(watchId);
-    if (wakeLock) { try { wakeLock.release(); } catch (e) {} wakeLock = null; }
+    releaseAwake();
+    offAwake();
+    window.removeEventListener("hashchange", onLeave);
     try { speechSynthesis.cancel(); } catch (e) {}
 
     const distanceKm = Math.max(0.1, Math.round(totalKm * 100) / 100);
     const durationMin = Math.max(1, Math.round(elapsed / 60));
     speak(`Course terminée. ${distanceKm} kilomètres. Bien joué.`, 0);
-    renderRunBilan({ distanceKm, durationMin, kind: workout ? workout.kind : null, planWeek, planDay, splits, totalDurationSec: elapsed });
+    renderRunBilan({ distanceKm, durationMin, durationSec: elapsed, kind: workout ? workout.kind : null, planWeek, planDay, splits, totalDurationSec: elapsed });
   });
 }
 

@@ -1,7 +1,7 @@
 // K-Arise - onglet COURSE ("Quetes d'exploration") : saisie de runs, plan d'entrainement, historique.
-import { getState, saveState, recordRun, getRuns, deleteSession, painStatus, interferenceForRun, trainingLoad } from "./store.js";
-import { RUN_GOALS, KIND_LABELS, formatPace, paceToKmh, scheduleDays, STRETCHES, estimateFitness, generatePlan, currentWeek, nextWorkout, hrFeedback, estimateFcMax, canIntensify, intensifyPlan, canRecalibrate, recalibratePlan, planStart } from "./running.js";
-import { app, esc, toast, panel, go, showSystemEvents, exoFigure } from "./ui.js";
+import { getState, saveState, getRuns, deleteSession, painStatus, interferenceForRun, trainingLoad } from "./store.js";
+import { RUN_GOALS, KIND_LABELS, formatPace, paceToKmh, scheduleDays, STRETCHES, estimateFitness, generatePlan, currentWeek, nextWorkout, hrFeedback, estimateFcMax, canIntensify, intensifyPlan, canRecalibrate, recalibratePlan, planStart, parseDurationMin, formatDuration } from "./running.js";
+import { app, esc, toast, panel, go, exoFigure } from "./ui.js";
 import { isConfigured, isConnected, sync as stravaSync } from "./strava.js";
 import { renderRunLive } from "./screen-run-live.js";
 
@@ -39,37 +39,13 @@ function syncPanel(s) {
   return panel(`<div class="row"><div style="font-size:11px">${statusTxt}</div>${syncBtn}</div>${err}`);
 }
 
-// ---------- Panneau saisie manuelle ----------
+// ---------- Panneau enregistrer une course (en haut de l'onglet : acces direct) ----------
 function logPanel() {
-  const kinds = ["endurance", "tempo", "intervalles", "longue", "course", "test"];
-  const chips = kinds.map((k, i) => `<span class="chip ${i === 0 ? "on" : ""}" data-kind="${k}">${esc(KIND_LABELS[k])}</span>`).join("");
   return panel(`
-    <div class="section-label"><i class="ti ti-run"></i> LOGGER UNE EXPLORATION</div>
-    <div class="row gap12">
-      <div style="flex:1"><label class="field">Distance (km)</label><input type="number" id="run-km" min="0.5" step="0.1" placeholder="8.5" /></div>
-      <div style="flex:1"><label class="field">Duree (min)</label><input type="number" id="run-min" min="1" placeholder="45" /></div>
-    </div>
-    <div class="row gap12">
-      <div style="flex:1"><label class="field">FC moyenne (opt)</label><input type="number" id="run-hr" min="60" max="220" placeholder="155" /></div>
-      <div style="flex:1"><label class="field">D+ (m, opt)</label><input type="number" id="run-elev" min="0" placeholder="120" /></div>
-    </div>
-    <label class="field">Type de seance</label>
-    <div class="chips" id="run-kind">${chips}</div>
-    <label class="field">Effort ressenti</label>
-    <div class="chips" id="run-rpe">
-      <span class="chip" data-v="3">Facile</span>
-      <span class="chip on" data-v="5">Correct</span>
-      <span class="chip" data-v="7">Dur</span>
-      <span class="chip" data-v="9">Tres dur</span>
-    </div>
-    <label class="field">Douleur tibias / genoux ?</label>
-    <div class="chips" id="run-pain">
-      <span class="chip on" data-v="">Aucune</span>
-      <span class="chip" data-v="legere">Legere</span>
-      <span class="chip" data-v="forte">Forte</span>
-    </div>
-    <button class="btn green-btn mt16" id="run-save"><i class="ti ti-check"></i> VALIDER L'EXPLORATION</button>
-    <button class="btn ghost mt8" id="run-free-live"><i class="ti ti-player-play"></i> COURSE LIBRE EN DIRECT (GPS)</button>
+    <div class="section-label"><i class="ti ti-run"></i> ENREGISTRER UNE COURSE</div>
+    <button class="btn green-btn" id="run-free-live"><i class="ti ti-player-play"></i> COURSE LIBRE EN DIRECT (GPS + COACH VOCAL)</button>
+    <button class="btn ghost mt8" id="run-add"><i class="ti ti-pencil-plus"></i> AJOUTER UNE COURSE A LA MAIN</button>
+    <div class="hint faint mt8">Faite avec une autre appli, une montre ou un chrono : date, heure, duree a la seconde.</div>
   `);
 }
 
@@ -155,9 +131,21 @@ function planPanel(s) {
         ${w.days.map((d, i) => dayRow(d, i, w.days.length)).join("")}`).join("")
     : "";
 
-  const raceTargetHint = plan.raceTarget
-    ? `<div class="hint ${plan.raceTarget.ambitious ? "orange" : "green"} mb8"><i class="ti ti-flag-3"></i> Objectif chrono : ${g.label} en ${Math.round(plan.raceTarget.timeMin)} min (${formatPace(plan.raceTarget.pace)})${plan.raceTarget.ambitious ? " &middot; ambitieux vs ton niveau actuel, le plan te fait progresser vers cette allure" : plan.raceTarget.easy ? " &middot; deja dans tes jambes au niveau actuel" : ""}</div>`
-    : "";
+  // Objectif chrono : verdict honnete vs temps restant + progression des allures prevue
+  const rt = plan.raceTarget;
+  const wz = week.zones || plan.zones;
+  const endZones = (plan.weeks[Math.max(0, plan.weeks.length - 3)] || {}).zones || wz;
+  let raceTargetHint = "";
+  if (rt) {
+    const feasible = rt.feasible ?? !rt.ambitious; // anciens plans : pas de verdict calcule
+    const goalTxt = `${esc(g.label)} en ${esc(formatDuration(rt.timeMin))} (${formatPace(rt.pace)})`;
+    raceTargetHint = feasible
+      ? `<div class="hint green mb8"><i class="ti ti-flag-3"></i> Objectif ${goalTxt} : atteignable d'ici la course${rt.easy ? " (deja dans tes jambes)" : ""}. Tes allures progressent chaque semaine vers cet objectif.</div>`
+      : `<div class="hint orange mb8"><i class="ti ti-flag-3"></i> Objectif ${goalTxt} : hors de portee d'ici la course au rythme de progression sur.${rt.realisticTimeMin ? ` Plan cale sur ~${esc(formatDuration(rt.realisticTimeMin))} (${formatPace(rt.reachPace)}), le maximum realiste.` : ""} Tes tests 5K de controle recalent le plan : s'ils vont plus vite que prevu, l'objectif redevient atteignable.</div>`;
+    if (endZones.tempo < wz.tempo) {
+      raceTargetHint += `<div class="hint faint mb8"><i class="ti ti-trending-up"></i> Progression prevue : seuil ${formatPace(wz.tempo)} &rarr; ${formatPace(endZones.tempo)} &middot; VO2max ${formatPace(wz.intervalle)} &rarr; ${formatPace(endZones.intervalle)}</div>`;
+    }
+  }
 
   return panel(`
     <div class="section-label"><i class="ti ti-map"></i> PLAN ${esc(g.label)} &middot; SEMAINE ${cw}/${plan.weeks.length}${week.deload ? " (DECHARGE)" : ""}${week.taper ? " (AFFUTAGE)" : ""}</div>
@@ -174,7 +162,7 @@ function planPanel(s) {
     <button class="btn ghost mt8" id="run-test5k"><i class="ti ti-stopwatch"></i> TEST 5K CHRONO (recalibrer mes allures)</button>
     <button class="btn ghost mt8" id="run-intensify"><i class="ti ti-trending-up"></i> AUGMENTER L'INTENSITE</button>
     <button class="btn ghost mt8" id="run-recalibrate"><i class="ti ti-refresh-dot"></i> RECALIBRER MAINTENANT (dernieres courses)</button>
-    <div class="hint faint mt8">Allures : endurance ${formatPace(plan.zones.endurance)} &middot; tempo ${formatPace(plan.zones.tempo)} &middot; intervalles ${formatPace(plan.zones.intervalle)} &middot; course ${formatPace(plan.zones.course)}${plan.fitness && plan.fitness.testPace ? ' &middot; <span class="green">calibrees sur ton test 5K</span>' : ""}</div>
+    <div class="hint faint mt8">Allures cette semaine : endurance ${formatPace(wz.endurance)} &middot; tempo ${formatPace(wz.tempo)} &middot; intervalles ${formatPace(wz.intervalle)} &middot; course ${formatPace(plan.zones.course)}${plan.fitness && plan.fitness.testPace ? ' &middot; <span class="green">calibrees sur ton test 5K</span>' : ""}</div>
     <div class="hint faint mt8"><i class="ti ti-flask"></i> Methode : distribution pyramidale pour coureur recreatif (meta-analyse Rosenblat 2025), affutage 2 sem -40/-55% de volume a intensite maintenue (meta-analyse Bosquet), sortie longue &le;30% du volume, progression &le;+10%/sem. Un test 5K toutes les 6-8 semaines ancre tes allures sur une vraie mesure maximale.</div>
   `);
 }
@@ -206,9 +194,9 @@ function goalPanel(s) {
     <input type="date" id="run-race-date" min="${todayIso()}" />
     <label class="field">Temps vise sur cette distance (optionnel)</label>
     <div class="row gap12">
-      <div style="flex:1"><input type="number" id="run-target-min" min="1" placeholder="Minutes (ex: 50 pour 10K)" /></div>
+      <div style="flex:1"><input type="text" id="run-target-min" inputmode="numeric" placeholder="ex : 50 ou 49:30 (10K), 1:55:00 (semi)" /></div>
     </div>
-    <div class="hint faint mb8">Laisse vide pour un plan calibre uniquement sur ton niveau actuel. Un chrono precise l'allure du jour J ; les entrainements restent calibres sur ton niveau reel pour eviter la blessure.</div>
+    <div class="hint faint mb8">Avec une date de course et un temps vise, le plan couvre exactement le temps restant : tes allures progressent chaque semaine vers l'objectif (jamais plus vite que le rythme sur), avec des tests 5K de controle qui recalent tout. Le Systeme te dit franchement si l'objectif tient dans le delai.</div>
     ${questionnaire}
     <button class="btn green-btn mt16" id="run-gen"><i class="ti ti-map"></i> GENERER LE PLAN</button>
   `);
@@ -267,8 +255,8 @@ export function renderCourse() {
   app().innerHTML =
     syncPanel(s) +
     guardPanel() +
-    (s.running.plan ? planPanel(s) : goalPanel(s)) +
     logPanel() +
+    (s.running.plan ? planPanel(s) : goalPanel(s)) +
     recoveryPanel() +
     historyPanel(s);
   if (s.running.plan) saveState(); // nextWorkout a pu marquer des jours "done"
@@ -329,28 +317,8 @@ export function renderCourse() {
   });
   document.getElementById("run-cfg")?.addEventListener("click", () => go("#profile"));
 
-  // saisie manuelle
-  ["run-kind", "run-rpe", "run-pain"].forEach(gid =>
-    document.querySelectorAll(`#${gid} .chip`).forEach(chip =>
-      chip.addEventListener("click", () => {
-        document.querySelectorAll(`#${gid} .chip`).forEach(c => c.classList.remove("on"));
-        chip.classList.add("on");
-      })));
-  document.getElementById("run-save")?.addEventListener("click", () => {
-    const km = parseFloat(document.getElementById("run-km").value);
-    const min = parseFloat(document.getElementById("run-min").value);
-    if (!km || !min) { toast("Distance et duree obligatoires."); return; }
-    const hr = parseFloat(document.getElementById("run-hr").value) || null;
-    const elev = parseFloat(document.getElementById("run-elev").value) || null;
-    const kind = document.querySelector("#run-kind .chip.on")?.dataset.kind || null;
-    const rpeScore = parseInt(document.querySelector("#run-rpe .chip.on")?.dataset.v) || 5;
-    const pain = document.querySelector("#run-pain .chip.on")?.dataset.v || null;
-    const result = recordRun({ distanceKm: km, durationMin: min, avgHr: hr, elevation: elev, kind, rpeScore, pain });
-    const xpMsg = `+${result.gained} XP${result.isPacePr ? " · PR d'allure !" : ""}`;
-    if (result.planAdapted) toast(`${xpMsg} · ${result.planAdapted}`, 6000); else toast(xpMsg);
-    showSystemEvents(result.events, () => renderCourse());
-    if (!result.events.length) renderCourse();
-  });
+  // saisie manuelle : ecran dedie
+  document.getElementById("run-add")?.addEventListener("click", () => go("#run-log"));
 
   // plan : generation
   document.querySelectorAll("#run-goals .chip").forEach(chip =>
@@ -372,13 +340,18 @@ export function renderCourse() {
         longestKm: parseFloat(document.getElementById("rq-longest").value) || null
       };
     }
-    const targetTimeMin = parseFloat(document.getElementById("run-target-min").value) || null;
+    const rawTarget = document.getElementById("run-target-min").value;
+    const targetTimeMin = parseDurationMin(rawTarget);
+    if (rawTarget.trim() && !targetTimeMin) { toast("Temps vise illisible : ecris 50, 49:30 ou 1:55:00."); return; }
     const fitness = estimateFitness(getRuns(), questionnaire);
     const plan = generatePlan({ goal, raceDate, fitness, targetTimeMin });
     Object.assign(s.running, { goal, raceDate, questionnaire, plan, planGeneratedAt: plan.generatedAt });
     saveState();
-    if (plan.raceTarget && plan.raceTarget.ambitious) {
-      toast(`Plan genere : ${plan.weeks.length} semaines. Objectif ambitieux vs ton niveau actuel (${formatPace(plan.raceTarget.predictedPace)} predit) — le plan te fait progresser vers ${formatPace(plan.raceTarget.pace)}, sans garantie sur la duree choisie.`, 6000);
+    const rt = plan.raceTarget;
+    if (rt && !rt.feasible) {
+      toast(`Plan genere : ${plan.weeks.length} semaines. ${formatDuration(rt.timeMin)} est hors de portee d'ici la course selon ton niveau actuel : plan cale sur ~${formatDuration(rt.realisticTimeMin)}, recale a chaque test 5K.`, 7000);
+    } else if (rt) {
+      toast(`Plan genere : ${plan.weeks.length} semaines. Objectif ${formatDuration(rt.timeMin)} atteignable : allures progressives jusqu'a la course.`, 5000);
     } else {
       toast(`Plan ${RUN_GOALS[goal].label} genere : ${plan.weeks.length} semaines.`);
     }

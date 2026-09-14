@@ -88,3 +88,27 @@ test("Strava : fusion avec une course locale identique (non-regression)", () => 
   assert.equal(store.getRuns().length, 1);
   assert.equal(store.getRuns()[0].stravaId, 42);
 });
+
+// ---------- Saisie manuelle ----------
+test("saisie manuelle : course passee inseree a sa place, allure exacte a la seconde", () => {
+  store.recordRun({ distanceKm: 5, durationMin: 30 });
+  const r = store.recordRun({ date: new Date(Date.now() - 3 * DAY).toISOString(), distanceKm: 10, durationSec: 3150, source: "manual", app: "autre-appli" });
+  assert.equal(store.getState().history[1], r.entry);
+  assert.equal(r.entry.run.paceMinKm, 5.25);
+  assert.equal(r.entry.durationMin, 53);
+  assert.equal(r.entry.run.app, "autre-appli");
+});
+
+test("saisie manuelle : course similaire deja presente detectee", () => {
+  const start = new Date(Date.now() - 2 * DAY);
+  store.insertRuns([{ date: start.toISOString(), source: "strava", stravaId: 7, distanceKm: 10.1, durationMin: 52 }]);
+  assert.ok(store.findSimilarRun({ date: new Date(start.getTime() + 10 * 60000).toISOString(), distanceKm: 10 }));
+  assert.equal(store.findSimilarRun({ date: new Date(start.getTime() - DAY).toISOString(), distanceKm: 10 }), null);
+});
+
+test("Strava : fusionne une course saisie a la main datee a l'heure de depart", () => {
+  const start = new Date(Date.now() - DAY);
+  store.recordRun({ date: start.toISOString(), distanceKm: 10, durationSec: 3120, source: "manual" });
+  const r = store.insertRuns([{ date: new Date(start.getTime() + 5 * 60000).toISOString(), source: "strava", stravaId: 9, distanceKm: 10.1, durationMin: 52 }]);
+  assert.equal(r.merged, 1);
+});

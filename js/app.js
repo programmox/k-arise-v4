@@ -8,10 +8,11 @@ import {
   setHeader, hideHeader, pauseActiveTimer
 } from "./screens.js";
 import { handleOAuthRedirect, syncIfDue } from "./strava.js";
+import { renderRunLog } from "./screen-run-log.js";
 
 const TITLES = {
   status: "STATUT", express: "QUETE EXPRESS", libre: "SEANCE LIBRE",
-  course: "EXPLORATION", suivi: "SUIVI", nutrition: "RECUP & REPAS",
+  course: "EXPLORATION", "run-log": "AJOUTER UNE COURSE", suivi: "SUIVI", nutrition: "RECUP & REPAS",
   equipment: "INVENTAIRE", profile: "PROFIL"
 };
 
@@ -28,6 +29,7 @@ const ROUTES = {
   express: renderExpress,
   libre: renderLibre,
   course: renderCourse,
+  "run-log": renderRunLog,
   suivi: renderSuivi,
   nutrition: renderNutrition,
   profile: renderProfile
@@ -78,7 +80,7 @@ function route() {
     if (nav) nav.style.display = "none";
   } else {
     setHeader(TITLES[hash] || "K-ARISE", hash !== "status");
-    renderNav(hash);
+    renderNav(hash === "run-log" ? "course" : hash);
   }
   window.scrollTo(0, 0);
 }

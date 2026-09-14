@@ -3,7 +3,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   mondayOf, generatePlan, currentWeek, estimateFitness, adaptPlan, intensifyPlan, recalibratePlan,
-  planStart, markDoneDays, paceZone, paceCoachStep, coachMessage, paceSpeech, DAY_NAMES
+  planStart, markDoneDays, paceZone, paceCoachStep, coachMessage, paceSpeech, DAY_NAMES,
+  parseDurationMin, formatDuration
 } from "../js/running.js";
 
 const NOW = new Date(2026, 8, 16, 12).getTime(); // mercredi 16 sept 2026, 12h
@@ -190,4 +191,54 @@ test("coach : phrases lisibles par la synthese vocale", () => {
   assert.match(m, /Trop lent/);
   assert.match(m, /5 minutes 30 au kilo/);
   assert.match(coachMessage("fast", 4.5, 5.0, 1), /trop vite/);
+});
+
+// ---------- Objectif chrono : programme en fonction du temps restant ----------
+test("parseDurationMin / formatDuration", () => {
+  assert.equal(parseDurationMin("50"), 50);
+  assert.equal(parseDurationMin("49:30"), 49.5);
+  assert.equal(parseDurationMin("1:55:00"), 115);
+  assert.equal(parseDurationMin("1h55"), 115);
+  assert.equal(parseDurationMin("abc"), null);
+  assert.equal(parseDurationMin(""), null);
+  assert.equal(formatDuration(52.5), "52 min 30");
+  assert.equal(formatDuration(115), "1 h 55");
+});
+
+test("objectif atteignable : allures progressives vers l'objectif + tests 5K de controle", () => {
+  const p = generatePlan({ goal: "10k", raceDate: "2026-11-22", fitness, targetTimeMin: 55, now: NOW });
+  assert.equal(p.raceTarget.feasible, true);
+  assert.equal(p.weeks[0].zones.tempo, 5.5);   // semaine 1 : niveau actuel
+  assert.equal(p.weeks[7].zones.tempo, 5.35);  // fin de construction : ecart niveau predit -> objectif comble
+  assert.ok(p.weeks[3].zones.tempo < 5.5 && p.weeks[3].zones.tempo > 5.35); // progression lineaire
+  assert.equal(p.weeks.at(-1).days.at(-1).paceTarget, 5.5); // jour J a l'allure objectif
+  assert.deepEqual(p.weeks.filter(w => w.days.some(d => d.kind === "test")).map(w => w.num), [5, 7]);
+});
+
+test("objectif hors de portee dans le temps restant : verdict honnete, jamais plus vite que le rythme sur", () => {
+  const p = generatePlan({ goal: "10k", raceDate: "2026-11-22", fitness, targetTimeMin: 50, now: NOW });
+  const rt = p.raceTarget;
+  assert.equal(rt.feasible, false);
+  assert.equal(rt.reachPace, 5.41);
+  assert.equal(rt.realisticTimeMin, 54.1);
+  assert.equal(p.weeks.at(-1).days.at(-1).paceTarget, 5.41);
+  assert.equal(Math.min(...p.weeks.map(w => w.zones.tempo)), 5.26); // 5.5 - (5.65 - 5.41), pas l'allure objectif
+});
+
+test("plus de temps avant la course = objectif plus ambitieux atteignable", () => {
+  const short = generatePlan({ goal: "10k", raceDate: "2026-10-18", fitness, targetTimeMin: 53, now: NOW });
+  const long = generatePlan({ goal: "10k", raceDate: "2027-01-31", fitness, targetTimeMin: 53, now: NOW });
+  assert.equal(short.raceTarget.feasible, false);
+  assert.equal(long.raceTarget.feasible, true);
+});
+
+test("test 5K pendant le plan : recalage immediat meme sous cooldown, sans double progression", () => {
+  const plan = generatePlan({ goal: "10k", raceDate: "2026-11-22", fitness, targetTimeMin: 55, now: NOW - 22 * DAY });
+  plan.lastAdaptedAt = new Date(NOW - 2 * DAY).toISOString();
+  const runs = [run(1, 5, 5.0, { kind: "test" }), run(3, 8, 5.8), run(5, 8, 5.8), run(7, 8, 5.8), run(10, 8, 5.8), run(12, 8, 5.8), run(14, 8, 5.8)];
+  const a = adaptPlan(plan, runs, null, NOW);
+  assert.ok(a);
+  assert.equal(a.lastAdaptation.reason, "test");
+  assert.match(a.lastAdaptation.message, /atteignable/);
+  assert.equal(a.weeks[currentWeek(a, NOW)].zones.tempo, 5.3); // zones du test (5.0 + 0.3), objectif deja couvert
 });
