@@ -1,6 +1,6 @@
 // K-Arise - onglet COURSE ("Quetes d'exploration") : saisie de runs, plan d'entrainement, historique.
 import { getState, saveState, recordRun, getRuns, deleteSession, painStatus, interferenceForRun, trainingLoad } from "./store.js";
-import { RUN_GOALS, KIND_LABELS, formatPace, paceToKmh, scheduleDays, STRETCHES, estimateFitness, generatePlan, currentWeek, nextWorkout, hrFeedback, estimateFcMax, canIntensify, intensifyPlan, canRecalibrate, recalibratePlan } from "./running.js";
+import { RUN_GOALS, KIND_LABELS, formatPace, paceToKmh, scheduleDays, STRETCHES, estimateFitness, generatePlan, currentWeek, nextWorkout, hrFeedback, estimateFcMax, canIntensify, intensifyPlan, canRecalibrate, recalibratePlan, planStart } from "./running.js";
 import { app, esc, toast, panel, go, showSystemEvents, exoFigure } from "./ui.js";
 import { isConfigured, isConnected, sync as stravaSync } from "./strava.js";
 import { renderRunLive } from "./screen-run-live.js";
@@ -9,6 +9,12 @@ let showFullPlan = false;
 
 function fmtDate(iso) {
   return new Date(iso).toLocaleDateString("fr-FR", { weekday: "short", day: "numeric", month: "short" });
+}
+
+// "YYYY-MM-DD" du jour en heure LOCALE (toISOString seul = UTC, peut donner la veille/le lendemain)
+function todayIso() {
+  const d = new Date();
+  return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
 }
 
 function agoLabel(iso) {
@@ -86,7 +92,7 @@ function recoveryPanel() {
 // ---------- Panneau plan ----------
 function dayRow(d, idx, nbDays) {
   const doneMark = d.done ? '<i class="ti ti-circle-check green"></i>' : '<i class="ti ti-circle faint"></i>';
-  const weekday = scheduleDays(nbDays)[idx] || "";
+  const weekday = d.dayName || scheduleDays(nbDays)[idx] || ""; // dayName : plans V4 (jour J au vrai jour)
   return `<div class="row" style="font-size:12px;padding:6px 0;border-bottom:1px solid var(--line)">
     <span class="${d.done ? "faint" : "dim"}">${doneMark} <span class="white">${esc(weekday)}</span> &middot; ${esc(KIND_LABELS[d.kind] || d.kind)}</span>
     <span class="${d.done ? "faint" : "white"}" style="font-size:11px">${d.km} km &middot; ${formatPace(d.paceTarget)} (${paceToKmh(d.paceTarget)})</span>
@@ -97,7 +103,7 @@ function dayRow(d, idx, nbDays) {
 // ("je fais la seance de jeudi mercredi") — le plan garde son ordre affiche, mais n'importe
 // quel jour non fait peut etre demarre maintenant ; le jour saute redevient un jour libre.
 function currentWeekDayRow(d, idx, nbDays) {
-  const weekday = scheduleDays(nbDays)[idx] || "";
+  const weekday = d.dayName || scheduleDays(nbDays)[idx] || ""; // dayName : plans V4 (jour J au vrai jour)
   if (d.done) {
     return `<div class="row" style="font-size:12px;padding:7px 0;border-bottom:1px solid var(--line)">
       <span class="faint"><i class="ti ti-circle-check green"></i> <span class="white">${esc(weekday)}</span> &middot; ${esc(KIND_LABELS[d.kind] || d.kind)}</span>
@@ -125,6 +131,18 @@ function planPanel(s) {
   const pct = Math.min(100, Math.round((doneKm / week.volumeKm) * 100));
   const g = RUN_GOALS[plan.goal];
   const allDone = week.days.every(d => d.done);
+  const weekStart = n => new Date(planStart(plan) + (n - 1) * 7 * 86400000)
+    .toLocaleDateString("fr-FR", { day: "numeric", month: "short" });
+  const raceDate = plan.raceDate || s.running.raceDate;
+  const raceHint = raceDate
+    ? `<div class="hint mb8"><i class="ti ti-calendar-event"></i> Course le ${esc(new Date(raceDate + "T12:00").toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long" }))}${plan.short ? ' &middot; <span class="orange">moins de 4 semaines : plan court, surtout de l\'affutage</span>' : ""}</div>`
+    : "";
+  const futureHint = Date.now() < planStart(plan)
+    ? `<div class="hint orange mb8">Le plan demarre le lundi ${weekStart(1)}. D'ici la, cours librement en endurance.</div>`
+    : "";
+  const adaptHint = plan.lastAdaptation && Date.now() - new Date(plan.lastAdaptation.at).getTime() < 7 * 86400000
+    ? `<div class="hint mb8" style="color:var(--cyan-soft)"><i class="ti ti-refresh-dot"></i> ${esc(plan.lastAdaptation.message)}</div>`
+    : "";
 
   const currentWeekHtml = allDone
     ? `<div class="green mb8" style="font-size:13px"><i class="ti ti-circle-check"></i> Semaine complete. Repos merite, Hunter.</div>
@@ -133,7 +151,7 @@ function planPanel(s) {
 
   const weeksHtml = showFullPlan
     ? plan.weeks.map(w => `
-        <div class="section-label mt12">SEMAINE ${w.num}${w.deload ? " &middot; DECHARGE" : ""}${w.taper ? " &middot; AFFUTAGE" : ""} &middot; ${w.volumeKm} KM</div>
+        <div class="section-label mt12">SEMAINE ${w.num} &middot; ${esc(weekStart(w.num))}${w.deload ? " &middot; DECHARGE" : ""}${w.taper ? " &middot; AFFUTAGE" : ""} &middot; ${w.volumeKm} KM</div>
         ${w.days.map((d, i) => dayRow(d, i, w.days.length)).join("")}`).join("")
     : "";
 
@@ -143,8 +161,8 @@ function planPanel(s) {
 
   return panel(`
     <div class="section-label"><i class="ti ti-map"></i> PLAN ${esc(g.label)} &middot; SEMAINE ${cw}/${plan.weeks.length}${week.deload ? " (DECHARGE)" : ""}${week.taper ? " (AFFUTAGE)" : ""}</div>
-    ${raceTargetHint}
-    <div class="section-label faint">CETTE SEMAINE &middot; choisis n'importe quel jour, dans l'ordre que tu veux</div>
+    ${futureHint}${raceHint}${raceTargetHint}${adaptHint}
+    <div class="section-label faint">CETTE SEMAINE (${esc(weekStart(cw))}) &middot; choisis n'importe quel jour, dans l'ordre que tu veux</div>
     ${currentWeekHtml}
     <div class="bar-label mt8"><span>VOLUME SEMAINE</span><span>${Math.round(doneKm * 10) / 10} / ${week.volumeKm} km</span></div>
     <div class="bar green mb12"><span style="width:${pct}%"></span></div>
@@ -185,7 +203,7 @@ function goalPanel(s) {
     <div class="hint mb8">Le Systeme genere un plan progressif (+10%/sem max, decharges, affutage) adapte a ton niveau reel.</div>
     <div class="chips" id="run-goals">${chips}</div>
     <label class="field mt12">Date de course (optionnel)</label>
-    <input type="date" id="run-race-date" />
+    <input type="date" id="run-race-date" min="${todayIso()}" />
     <label class="field">Temps vise sur cette distance (optionnel)</label>
     <div class="row gap12">
       <div style="flex:1"><input type="number" id="run-target-min" min="1" placeholder="Minutes (ex: 50 pour 10K)" /></div>
@@ -303,6 +321,7 @@ export function renderCourse() {
       const parts = [];
       if (r.added) parts.push(`${r.added} course${r.added > 1 ? "s" : ""} importee${r.added > 1 ? "s" : ""}`);
       if (r.merged) parts.push(`${r.merged} fusionnee${r.merged > 1 ? "s" : ""} avec tes courses deja enregistrees (pas de doublon)`);
+      if (r.planAdapted) parts.push(r.planAdapted);
       toast(parts.length ? parts.join(" · ") + "." : "Rien de nouveau.");
     }
     catch (e) { toast("Echec du sync : " + e.message, 4000); }
@@ -327,7 +346,8 @@ export function renderCourse() {
     const rpeScore = parseInt(document.querySelector("#run-rpe .chip.on")?.dataset.v) || 5;
     const pain = document.querySelector("#run-pain .chip.on")?.dataset.v || null;
     const result = recordRun({ distanceKm: km, durationMin: min, avgHr: hr, elevation: elev, kind, rpeScore, pain });
-    toast(`+${result.gained} XP${result.isPacePr ? " · PR d'allure !" : ""}`);
+    const xpMsg = `+${result.gained} XP${result.isPacePr ? " · PR d'allure !" : ""}`;
+    if (result.planAdapted) toast(`${xpMsg} · ${result.planAdapted}`, 6000); else toast(xpMsg);
     showSystemEvents(result.events, () => renderCourse());
     if (!result.events.length) renderCourse();
   });
@@ -342,6 +362,7 @@ export function renderCourse() {
     const goal = document.querySelector("#run-goals .chip.on")?.dataset.goal;
     if (!goal) { toast("Choisis un objectif."); return; }
     const raceDate = document.getElementById("run-race-date").value || null;
+    if (raceDate && raceDate < todayIso()) { toast("Cette date de course est deja passee."); return; }
     let questionnaire = null;
     const lvlEl = document.getElementById("rq-level");
     if (lvlEl) {

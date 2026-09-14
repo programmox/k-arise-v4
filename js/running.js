@@ -22,6 +22,30 @@ export function scheduleDays(nbSessions) {
   return nbSessions === 3 ? ["Mardi", "Jeudi", "Dimanche"] : ["Mardi", "Jeudi", "Samedi", "Dimanche"];
 }
 
+export const DAY_NAMES = ["Lundi", "Mardi", "Mercredi", "Jeudi", "Vendredi", "Samedi", "Dimanche"];
+const DAY_MS = 86400000;
+const WEEK_MS = 7 * DAY_MS;
+const MAX_PLAN_WEEKS = 40; // course tres lointaine : le plan demarre plus tard (base libre d'ici la)
+
+// Lundi 00:00 (heure locale) de la semaine contenant d
+export function mondayOf(d) {
+  const x = new Date(d);
+  x.setHours(0, 0, 0, 0);
+  x.setDate(x.getDate() - ((x.getDay() + 6) % 7));
+  return x;
+}
+
+// "2026-11-22" -> date LOCALE (new Date("YYYY-MM-DD") = minuit UTC, peut tomber la veille)
+function parseLocalDate(str) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(str);
+  return m ? new Date(+m[1], +m[2] - 1, +m[3]) : new Date(str);
+}
+
+// Debut du plan (ms). Plans V4 : startDate = lundi de la 1re semaine ; anciens plans : generatedAt.
+export function planStart(plan) {
+  return new Date(plan.startDate || plan.generatedAt).getTime();
+}
+
 // 5.5 min/km -> "10.9 km/h"
 export function paceToKmh(minKm) {
   if (!minKm || !isFinite(minKm)) return "-";
@@ -72,8 +96,8 @@ function median(arr) {
  runs = entrees history type "run" (recent -> ancien).
  Retour : { level, weeklyKm, basePace, longestKm, source }
 */
-export function estimateFitness(runs, questionnaire) {
-  const cutoff = Date.now() - 8 * 7 * 86400000; // 8 semaines
+export function estimateFitness(runs, questionnaire, now = Date.now()) {
+  const cutoff = now - 8 * WEEK_MS; // 8 semaines
   const recent = (runs || []).filter(h => new Date(h.date).getTime() >= cutoff);
 
   // Test 5K chrono recent : la seule mesure MAXIMALE. Les allures d'entrainement sous-maximales
@@ -82,18 +106,15 @@ export function estimateFitness(runs, questionnaire) {
   const testPace = test ? test.run.paceMinKm : null;
 
   if (recent.length >= 3) {
-    // volume hebdo : moyenne des semaines calendaires NON vides des 4 dernieres semaines
-    const fourWeeks = Date.now() - 4 * 7 * 86400000;
-    const weekKm = {};
-    for (const h of recent) {
-      if (new Date(h.date).getTime() < fourWeeks) continue;
-      const d = new Date(h.date);
-      const monday = new Date(d); monday.setDate(d.getDate() - ((d.getDay() + 6) % 7));
-      const k = monday.toISOString().slice(0, 10);
-      weekKm[k] = (weekKm[k] || 0) + (h.run.distanceKm || 0);
-    }
-    const vols = Object.values(weekKm);
-    const weeklyKm = vols.length ? Math.round(vols.reduce((a, b) => a + b, 0) / vols.length) : 10;
+    // Volume hebdo sur les 4 dernieres semaines, semaines SANS course comprises : 20 km courus sur
+    // une seule semaine du mois = 5 km/sem, pas 20 (surestimer le volume = plan trop lourd = blessure).
+    // Diviseur = semaines reellement couvertes par l'historique (nouvel utilisateur : pas de penalite).
+    const fourWeeks = now - 4 * WEEK_MS;
+    const km4 = recent.filter(h => new Date(h.date).getTime() >= fourWeeks)
+      .reduce((a, h) => a + (h.run.distanceKm || 0), 0);
+    const oldest = Math.min(...runs.map(h => new Date(h.date).getTime()));
+    const weeksCovered = Math.max(1, Math.min(4, Math.ceil((now - oldest) / WEEK_MS)));
+    const weeklyKm = Math.round(km4 / weeksCovered);
     const paces = recent.filter(h => (h.run.distanceKm || 0) >= 3).map(paceOf).filter(Boolean);
     const basePace = median(paces) || 6.5;
     const longestKm = Math.max(...recent.map(h => h.run.distanceKm || 0));
@@ -222,15 +243,20 @@ function intervalDesc(st) {
 }
 
 /*
- generatePlan({ goal, raceDate, fitness, targetTimeMin })
- Retour : { goal, raceTarget, weeks: [{num, volumeKm, deload, taper, days:[{kind, km, paceTarget, struct?, desc, done}]}],
-            zones, fitness, generatedAt }
+ generatePlan({ goal, raceDate, fitness, targetTimeMin, startDate?, totalWeeks?, now? })
+ Retour : { goal, raceTarget, raceDate, short, startDate, weeks: [{num, volumeKm, deload, taper,
+            days:[{kind, km, paceTarget, dayName, struct?, desc, done}]}], zones, fitness, generatedAt }
  Regles : +10%/sem max, decharge toutes les 4 semaines, taper 2 dernieres semaines,
-          sortie longue = 40% du volume (plafonnee), derniere semaine = jour de course.
+          sortie longue = 30% du volume (plafonnee), derniere semaine = jour de course.
+ Semaines lundi -> dimanche, ancrees sur le lundi de la semaine courante (startDate).
+ raceDate : le plan se TERMINE la semaine de la course (le jour J tombe le vrai jour), quelle que
+ soit la duree standard de l'objectif. short = course dans moins de 4 semaines (surtout de l'affutage).
+ startDate/totalWeeks : imposes lors d'une regeneration (recalage, intensification) pour garder
+ la numerotation et la fin du plan.
  targetTimeMin (optionnel) : chrono vise sur la distance (ex: 50 pour 10K en 50 min) ->
  allure du jour J calee dessus + drapeau "ambitieux" si l'ecart au niveau actuel est grand.
 */
-export function generatePlan({ goal, raceDate, fitness, targetTimeMin }) {
+export function generatePlan({ goal, raceDate, fitness, targetTimeMin, startDate, totalWeeks, now = Date.now() }) {
   const g = RUN_GOALS[goal];
   if (!g) return null;
   // Zones : test 5K recent (mesure maximale, fiable) > mediane d'entrainement (biaisee)
@@ -249,10 +275,21 @@ export function generatePlan({ goal, raceDate, fitness, targetTimeMin }) {
     easy: targetPace > predicted + 0.3         // objectif deja dans les jambes
   } : null;
 
-  let weeks = g.weeks;
+  let start = startDate ? new Date(startDate) : mondayOf(now);
+  let weeks = totalWeeks || g.weeks;
+  let raceDow = null, short = false;
   if (raceDate) {
-    const left = Math.floor((new Date(raceDate).getTime() - Date.now()) / (7 * 86400000));
-    weeks = Math.max(6, Math.min(g.weeks, left));
+    const race = parseLocalDate(raceDate);
+    let w = Math.round((mondayOf(race).getTime() - start.getTime()) / WEEK_MS) + 1; // semaine de course incluse
+    if (w > MAX_PLAN_WEEKS && !startDate) {
+      start = new Date(mondayOf(race).getTime() - (MAX_PLAN_WEEKS - 1) * WEEK_MS);
+      start = mondayOf(start); // re-aligne apres un eventuel changement d'heure
+      w = MAX_PLAN_WEEKS;
+    }
+    if (w >= 1 && w <= MAX_PLAN_WEEKS) {
+      if (!totalWeeks) weeks = w;
+      if (weeks === w) { raceDow = (race.getDay() + 6) % 7; short = w < 4; }
+    }
   }
   const sessionsPerWeek = fitness.level === "debutant" ? 3 : 4;
   const peak = g.peak[fitness.level] || g.peak.debutant;
@@ -301,15 +338,31 @@ export function generatePlan({ goal, raceDate, fitness, targetTimeMin }) {
       days.push({ kind: "longue", km: longKm, paceTarget: Math.round((zones.endurance + 0.3) * 100) / 100,
                   desc: "Le donjon de la semaine : lent et long, c'est lui qui construit le moteur.", done: null });
     }
-    out.push({ num: w, volumeKm, deload: isDeload, taper: isTaper, days });
+    const names = scheduleDays(days.length);
+    days.forEach((d, i) => { d.dayName = names[i]; });
+    let weekDays = days;
+    if (w === weeks && raceDow != null) {
+      // Semaine de course : jour J au vrai jour, veille = repos, seances d'affutage reparties
+      // avant (course un lundi = aucune seance cette semaine-la, l'affutage a eu lieu avant).
+      const race = days[days.length - 1];
+      race.dayName = DAY_NAMES[raceDow];
+      const slots = DAY_NAMES.slice(0, Math.max(0, raceDow - 1));
+      const keep = days.slice(0, Math.min(days.length - 1, slots.length));
+      keep.forEach((d, i) => { d.dayName = slots[Math.floor((i + 0.5) * slots.length / keep.length)]; });
+      weekDays = keep.concat(race);
+    }
+    out.push({ num: w, volumeKm, deload: isDeload, taper: isTaper, days: weekDays });
   }
-  return { goal, raceTarget, weeks: out, zones: Object.assign({ course: rp }, zones), fitness, generatedAt: new Date().toISOString() };
+  return {
+    goal, raceTarget, raceDate: raceDate || null, short, startDate: start.toISOString(),
+    weeks: out, zones: Object.assign({ course: rp }, zones), fitness, generatedAt: new Date(now).toISOString()
+  };
 }
 
-// Semaine courante du plan (1-based) selon generatedAt ; clampee a la derniere semaine
-export function currentWeek(plan) {
+// Semaine courante du plan (1-based) depuis le lundi de depart ; clampee [1, derniere semaine]
+export function currentWeek(plan, now = Date.now()) {
   if (!plan) return 1;
-  const elapsed = Math.floor((Date.now() - new Date(plan.generatedAt).getTime()) / (7 * 86400000));
+  const elapsed = Math.floor((now - planStart(plan)) / WEEK_MS);
   return Math.max(1, Math.min(plan.weeks.length, elapsed + 1));
 }
 
@@ -321,7 +374,7 @@ export function currentWeek(plan) {
 // ou saisies manuellement sans tag explicite.
 export function markDoneDays(plan, history) {
   if (!plan) return;
-  const start = new Date(plan.generatedAt).getTime();
+  const start = planStart(plan);
   const runs = (history || []).filter(h => h.type === "run" && h.run && new Date(h.date).getTime() >= start);
   const used = new Set();
   for (const week of plan.weeks) {
@@ -354,17 +407,23 @@ export function nextWorkout(plan, history) {
   return (week && week.days.find(d => !d.done)) || null;
 }
 
-// Recalage BIDIRECTIONNEL : regenere le plan depuis maintenant avec le fitness recalcule si
+// Recalage BIDIRECTIONNEL, appele apres CHAQUE nouvelle course (GPS live, saisie, Strava) :
 // (a) decrochage : 2 semaines consecutives < 60% du volume prevu (le plan redescend), ou
 // (b) surperformance / test : le niveau reel a change (allure -0.25 min/km, volume +20%,
-//     ou nouveau test 5K) — le plan monte. Retourne le nouveau plan ou null.
-export function adaptPlan(plan, runs, raceDate) {
+//     ou nouveau test 5K) — le plan monte.
+// La regeneration GARDE l'ancrage, la fin du plan (date de course) et les semaines deja faites.
+// Cooldown 7 j : sinon les memes semaines faibles re-declencheraient un recalage a chaque course.
+// Retourne le nouveau plan (avec lastAdaptation { at, reason, message }) ou null.
+const ADAPT_COOLDOWN_DAYS = 7;
+
+export function adaptPlan(plan, runs, raceDate, now = Date.now()) {
   if (!plan) return null;
-  const start = new Date(plan.generatedAt).getTime();
-  const cw = currentWeek(plan);
+  if (plan.lastAdaptedAt && now - new Date(plan.lastAdaptedAt).getTime() < ADAPT_COOLDOWN_DAYS * DAY_MS) return null;
+  const start = planStart(plan);
+  const cw = currentWeek(plan, now);
   if (cw < 3) return null; // pas assez de recul
 
-  const fitness = estimateFitness(runs, null);
+  const fitness = estimateFitness(runs, null, now);
 
   // (a) decrochage
   let weakStreak = 0;
@@ -372,23 +431,37 @@ export function adaptPlan(plan, runs, raceDate) {
     const week = plan.weeks[w - 1];
     if (!week) continue;
     const done = (runs || []).filter(h => {
-      const wk = Math.floor((new Date(h.date).getTime() - start) / (7 * 86400000)) + 1;
+      const wk = Math.floor((new Date(h.date).getTime() - start) / WEEK_MS) + 1;
       return h.type === "run" && wk === w;
     }).reduce((a, h) => a + (h.run.distanceKm || 0), 0);
     if (done < week.volumeKm * 0.6) weakStreak++; else weakStreak = 0;
   }
-  const targetTimeMin = plan.raceTarget ? plan.raceTarget.timeMin : null;
-  if (weakStreak >= 2) return generatePlan({ goal: plan.goal, raceDate: raceDate || null, fitness, targetTimeMin });
 
-  // (b) progression reelle : test 5K plus recent que le plan, allure nettement meilleure, ou volume superieur
-  const old = plan.fitness || {};
-  const newTest = fitness.testPace && (!old.testPace || fitness.testPace < old.testPace - 0.05);
-  const fasterPace = old.basePace && fitness.basePace < old.basePace - 0.25;
-  const moreVolume = old.weeklyKm && fitness.weeklyKm > old.weeklyKm * 1.2;
-  if (newTest || fasterPace || moreVolume) {
-    return generatePlan({ goal: plan.goal, raceDate: raceDate || null, fitness, targetTimeMin });
+  let reason = null, message = null;
+  if (weakStreak >= 2) {
+    reason = "decrochage";
+    message = "Plan recale : volume des 2 dernieres semaines sous 60% du prevu, les prochaines semaines sont allegees.";
+  } else if (fitness.source === "runs" || fitness.source === "test") {
+    // (b) progression reelle — seulement sur une mesure issue de vraies courses (un fitness
+    // "defaut"/questionnaire ne prouve aucune progression)
+    const old = plan.fitness || {};
+    const newTest = fitness.testPace && (!old.testPace || fitness.testPace < old.testPace - 0.05);
+    const fasterPace = old.basePace && fitness.basePace < old.basePace - 0.25;
+    const moreVolume = old.weeklyKm && fitness.weeklyKm > old.weeklyKm * 1.2;
+    if (newTest || fasterPace || moreVolume) {
+      reason = "progression";
+      message = newTest
+        ? "Plan recale sur ton nouveau test 5K : allures mises a jour."
+        : "Tu progresses plus vite que prevu : plan recale sur ton niveau reel.";
+    }
   }
-  return null;
+  if (!reason) return null;
+
+  const targetTimeMin = plan.raceTarget ? plan.raceTarget.timeMin : null;
+  const newPlan = regenerate(plan, fitness, targetTimeMin, raceDate, now);
+  newPlan.lastAdaptedAt = new Date(now).toISOString();
+  newPlan.lastAdaptation = { at: newPlan.lastAdaptedAt, reason, message };
+  return newPlan;
 }
 
 // ---------- Intensification volontaire (manuelle, sur demande de l'utilisateur) ----------
@@ -416,7 +489,7 @@ export function canIntensify(plan, runs, loadLevel) {
   if (loadLevel === "stop" || loadLevel === "caution") {
     return { ok: false, reason: "Charge d'entrainement deja elevee (indicateur ACWR) : ce n'est pas le moment d'en rajouter." };
   }
-  const start = new Date(plan.generatedAt).getTime();
+  const start = planStart(plan);
   const recent = (runs || []).filter(h => new Date(h.date).getTime() >= start).slice(0, 3);
   if (recent.length < 2) return { ok: false, reason: "Pas assez de seances recentes pour juger si tu es pret." };
   if (recent.some(h => h.run.pain === "forte" || h.run.pain === "legere")) {
@@ -433,10 +506,13 @@ export function canIntensify(plan, runs, loadLevel) {
 // affichee : les semaines entierement passees sont copiees telles quelles, et les jours DEJA
 // FAITS de la semaine en cours gardent leur statut (best-effort par position — la structure
 // d'une semaine ne depend que de son numero et du niveau, stable sauf changement de palier).
-// Partagee par intensifyPlan et recalibratePlan (memes contraintes de continuite).
-function preserveProgress(oldPlan, newPlan) {
-  newPlan.generatedAt = oldPlan.generatedAt; // meme ancre : la semaine courante ne change pas de numero
-  const cw = currentWeek(oldPlan);
+// Partagee par adaptPlan, intensifyPlan et recalibratePlan (memes contraintes de continuite).
+function preserveProgress(oldPlan, newPlan, now = Date.now()) {
+  newPlan.generatedAt = oldPlan.generatedAt;
+  newPlan.lastIntensifiedAt = oldPlan.lastIntensifiedAt || null;
+  newPlan.lastAdaptedAt = oldPlan.lastAdaptedAt || null;
+  newPlan.lastAdaptation = oldPlan.lastAdaptation || null;
+  const cw = currentWeek(oldPlan, now);
   for (let i = 0; i < cw - 1 && i < newPlan.weeks.length && i < oldPlan.weeks.length; i++) {
     newPlan.weeks[i] = oldPlan.weeks[i];
   }
@@ -445,6 +521,16 @@ function preserveProgress(oldPlan, newPlan) {
     newCur.days.forEach((d, i) => { if (oldCur.days[i]) d.done = oldCur.days[i].done; });
   }
   return newPlan;
+}
+
+// Regenere avec un nouveau fitness en gardant meme lundi de depart + meme nombre de semaines
+// (la semaine courante garde son numero, le jour J reste a sa date), puis recopie la progression.
+function regenerate(plan, fitness, targetTimeMin, raceDate, now = Date.now()) {
+  const fresh = generatePlan({
+    goal: plan.goal, raceDate: raceDate || plan.raceDate || null, fitness, targetTimeMin,
+    startDate: new Date(planStart(plan)).toISOString(), totalWeeks: plan.weeks.length, now
+  });
+  return preserveProgress(plan, fresh, now);
 }
 
 /*
@@ -459,7 +545,7 @@ export function intensifyPlan(plan, raceDate) {
   const bump = v => (v == null ? v : Math.max(MIN_PACE, Math.round((v - INTENSIFY_BUMP) * 100) / 100));
   const fitness = Object.assign({}, f, { basePace: bump(f.basePace), testPace: bump(f.testPace) });
   const targetTimeMin = plan.raceTarget ? plan.raceTarget.timeMin : null;
-  const newPlan = preserveProgress(plan, generatePlan({ goal: plan.goal, raceDate: raceDate || null, fitness, targetTimeMin }));
+  const newPlan = regenerate(plan, fitness, targetTimeMin, raceDate);
   newPlan.lastIntensifiedAt = new Date().toISOString();
   return newPlan;
 }
@@ -473,7 +559,7 @@ export function intensifyPlan(plan, raceDate) {
 */
 export function canRecalibrate(plan, runs) {
   if (!plan) return { ok: false, reason: "Aucun plan actif." };
-  const start = new Date(plan.generatedAt).getTime();
+  const start = planStart(plan);
   const recentCount = (runs || []).filter(h => new Date(h.date).getTime() >= start).length;
   if (recentCount < 2) return { ok: false, reason: "Pas assez de courses recentes pour recalibrer. Loggue au moins 2 sorties depuis le debut du plan." };
   return { ok: true };
@@ -516,6 +602,79 @@ export function recalibratePlan(plan, runs, raceDate) {
     message = "Allures recalibrees sur tes dernieres performances.";
   }
 
-  const newPlan = preserveProgress(plan, generatePlan({ goal: plan.goal, raceDate: raceDate || null, fitness, targetTimeMin }));
+  const newPlan = regenerate(plan, fitness, targetTimeMin, raceDate);
   return { plan: newPlan, message };
+}
+
+// ---------- Coach vocal d'allure (logique pure, testable hors navigateur) ----------
+// tolerance 0.15 min/km = 9 s/km : assez serre pour etre utile, assez large pour absorber le
+// bruit de l'allure GPS glissante. Delais exprimes en temps de COURSE (pauses exclues).
+export const PACE_COACH = { tolerance: 0.15, confirmMs: 20000, repeatMs: 45000, warmupMs: 60000 };
+
+// "slow" | "fast" | "ok" par rapport a la cible, ou null si allure/cible inconnue
+export function paceZone(pace, target, tolerance = PACE_COACH.tolerance) {
+  if (!pace || !target || !isFinite(pace)) return null;
+  if (pace > target + tolerance) return "slow";
+  if (pace < target - tolerance) return "fast";
+  return "ok";
+}
+
+/*
+ paceCoachStep(st, pace, target, t, cfg?) -> { st, say }
+ st = { zone, since, lastAlertAt, alertedZone } (null au depart), t = temps de course en ms.
+ say = null | "slow" | "fast" | "back". Anti yo-yo GPS :
+ - silence pendant warmupMs (GPS qui accroche, mise en route) ;
+ - alerte seulement apres confirmMs passes hors zone ;
+ - rappel toutes les repeatMs tant que ca dure ;
+ - "back" une fois, quand on est revenu dans la zone depuis confirmMs/2 apres une alerte.
+*/
+export function paceCoachStep(st, pace, target, t, cfg = PACE_COACH) {
+  const cur = st || { zone: "ok", since: t, lastAlertAt: null, alertedZone: null };
+  const zone = paceZone(pace, target, cfg.tolerance);
+  if (!zone) return { st: cur, say: null };
+  const next = zone === cur.zone ? { ...cur } : { ...cur, zone, since: t };
+  if (t < cfg.warmupMs) return { st: next, say: null };
+  const inZoneFor = t - next.since;
+  if (zone === "ok") {
+    if (next.alertedZone && inZoneFor >= cfg.confirmMs / 2) {
+      next.alertedZone = null;
+      return { st: next, say: "back" };
+    }
+    return { st: next, say: null };
+  }
+  if (inZoneFor < cfg.confirmMs) return { st: next, say: null };
+  if (next.alertedZone !== zone || t - next.lastAlertAt >= cfg.repeatMs) {
+    next.alertedZone = zone;
+    next.lastAlertAt = t;
+    return { st: next, say: zone };
+  }
+  return { st: next, say: null };
+}
+
+// 5.67 -> "5 minutes 40" (lu naturellement par la synthese vocale, contrairement a "5:40")
+export function paceSpeech(minKm) {
+  if (!minKm || !isFinite(minKm)) return "";
+  let m = Math.floor(minKm), s = Math.round((minKm - m) * 60);
+  if (s === 60) { m++; s = 0; }
+  return s ? `${m} minutes ${s}` : `${m} minutes`;
+}
+
+const COACH_LINES = {
+  slow: [
+    (p, t) => `Trop lent. ${paceSpeech(p)} au kilo, ta cible est ${paceSpeech(t)}. Accélère.`,
+    (p, t) => `Tu ralentis : ${paceSpeech(p)} au kilo. Remonte vers ${paceSpeech(t)}.`
+  ],
+  fast: [
+    (p, t) => `Trop rapide. ${paceSpeech(p)} au kilo, ta cible est ${paceSpeech(t)}. Ralentis.`,
+    (p, t) => `Tu vas trop vite : ${paceSpeech(p)} au kilo. Reviens à ${paceSpeech(t)}, garde de l'énergie.`
+  ],
+  back: [
+    () => "Bonne allure, tu es dans ta cible. Garde ce rythme.",
+    () => "Rythme cible retrouvé. Tiens-le."
+  ]
+};
+
+export function coachMessage(say, pace, target, variant = 0) {
+  const lines = COACH_LINES[say];
+  return lines ? lines[variant % lines.length](pace, target) : "";
 }

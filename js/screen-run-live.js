@@ -2,8 +2,8 @@
 // API natives uniquement : Geolocation (position), SpeechSynthesis (voix), WakeLock (ecran allume).
 // Limite honnete des PWA : l'ecran doit rester ALLUME pendant la course (wake lock actif) ;
 // telephone verrouille = GPS coupe par Android. Brassard ou poche ecran actif conseille.
-import { getState, recordRun } from "./store.js";
-import { formatPace, paceToKmh, KIND_LABELS, STRETCHES, WARMUP_RUN, negativeSplitAnalysis, hrFeedback, estimateFcMax } from "./running.js";
+import { getState, recordRun, setSetting } from "./store.js";
+import { formatPace, paceToKmh, KIND_LABELS, STRETCHES, WARMUP_RUN, negativeSplitAnalysis, hrFeedback, estimateFcMax, paceZone, paceCoachStep, coachMessage, paceSpeech } from "./running.js";
 import { app, esc, toast, panel, navTo, setHeader, showSystemEvents, exoFigure } from "./ui.js";
 import { computeNeeds } from "./nutrition.js";
 
@@ -80,12 +80,22 @@ function randomEncouragement() {
   return ENCOURAGEMENTS[i];
 }
 
-// Verdict allure vs cible (pur, reutilise pour le badge visuel ET la voix) : ±0.4 min/km de marge
-function paceVerdict(pace, target) {
-  if (!target || !pace) return null;
-  if (pace > target + 0.4) return { dir: "accelere", label: "ACCELERE", color: "var(--orange)", phrase: "Accélère un peu." };
-  if (pace < target - 0.4) return { dir: "ralentis", label: "RALENTIS", color: "var(--orange)", phrase: "Ralentis légèrement." };
-  return { dir: "ok", label: "BONNE ALLURE", color: "var(--green)", phrase: "" };
+// Badge visuel par zone d'allure (meme verdict que le coach vocal : paceZone dans running.js)
+const ZONE_BADGE = {
+  slow: { label: "TROP LENT · ACCELERE", color: "var(--orange)" },
+  fast: { label: "TROP RAPIDE · RALENTIS", color: "var(--orange)" },
+  ok: { label: "DANS LA CIBLE", color: "var(--green)" }
+};
+
+function isSpeaking() {
+  try { return "speechSynthesis" in window && speechSynthesis.speaking; } catch (e) { return false; }
+}
+
+// 754 s -> "12 minutes 34" / 3725 s -> "1 heure 2 minutes"
+function durationSpeech(sec) {
+  const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60;
+  if (h) return `${h} heure${h > 1 ? "s" : ""} ${m} minute${m > 1 ? "s" : ""}`;
+  return s ? `${m} minutes ${s}` : `${m} minutes`;
 }
 
 // ---------- GPS ----------
@@ -100,21 +110,34 @@ function haversineKm(a, b) {
 
 let wakeLock = null;
 let wakeLockWarned = false;
+// Etat au niveau MODULE : les listeners wake lock vivent hors de renderRunLive. (Avant la V4 ils
+// lisaient `running`/`el`, locaux a renderRunLive -> ReferenceError, chrono bloque sans wake lock.)
+let liveRunning = false;
+function setLiveStatus(msg) {
+  const n = document.getElementById("rl-status");
+  if (n) n.textContent = msg;
+}
+
 async function acquireWakeLock() {
   if (!("wakeLock" in navigator)) {
-    if (!wakeLockWarned) { wakeLockWarned = true; el("rl-status").textContent = "ECRAN : maintien impossible sur ce navigateur (verrouillage manuel = arret du tracking)"; }
+    if (!wakeLockWarned) { wakeLockWarned = true; setLiveStatus("ECRAN : maintien impossible sur ce navigateur (verrouillage manuel = arret du tracking)"); }
     return;
   }
   try {
     wakeLock = await navigator.wakeLock.request("screen");
     // l'OS peut revoquer le verrou (economie batterie) sans passer par visibilitychange : on le reprend aussitot
     wakeLock.addEventListener("release", () => {
-      if (running && document.visibilityState === "visible") acquireWakeLock();
+      if (liveRunning && document.visibilityState === "visible") acquireWakeLock();
     });
   } catch (e) {
-    if (!wakeLockWarned) { wakeLockWarned = true; el("rl-status").textContent = "ECRAN : maintien refuse (" + e.name + ")"; }
+    if (!wakeLockWarned) { wakeLockWarned = true; setLiveStatus("ECRAN : maintien refuse (" + e.name + ")"); }
   }
 }
+
+// Android relache le verrou en arriere-plan : on le reprend au retour (UN listener, pas un par course)
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible" && liveRunning) acquireWakeLock();
+});
 
 /*
  renderRunLive(workout?, planWeek?, planDay?)
@@ -122,10 +145,15 @@ async function acquireWakeLock() {
 */
 export function renderRunLive(workout = null, planWeek = null, planDay = null) {
   setHeader("EXPLORATION EN DIRECT", true);
-  const target = workout ? workout.paceTarget : null;
-
   const s = getState();
   voiceOn = s.settings.sound !== false;
+
+  // Allure cible du coach vocal, reglable avant/pendant la course. Seance du plan : allure prevue.
+  // Fractionne : coupee par defaut (effort/recup alternes = l'allure glissante oscille, le coach
+  // crierait a chaque recup). Course libre : derniere cible choisie (memorisee).
+  const isIntervals = workout && workout.kind === "intervalles";
+  let target = workout ? (isIntervals ? null : workout.paceTarget || null) : (s.settings.freeRunTargetPace || null);
+  const defaultTarget = () => (workout && workout.paceTarget) || (s.running.plan && s.running.plan.zones.endurance) || 6;
 
   app().innerHTML = panel(`
     <div class="center"><div class="system-tag" id="rl-status">EN ATTENTE DU GPS...</div></div>
@@ -137,9 +165,19 @@ export function renderRunLive(workout = null, planWeek = null, planDay = null) {
         <div style="flex:1"><div class="big-num" id="rl-kmh" style="font-size:28px">-</div><div class="faint" style="font-size:10px;letter-spacing:1px">KM/H</div></div>
       </div>
     </div>
-    ${workout ? `<div class="center hint mb4">Objectif : ${esc(KIND_LABELS[workout.kind])} &middot; ${workout.km} km &middot; ${formatPace(target)} (${paceToKmh(target)})</div>
-    ${workout.desc ? `<div class="center hint faint mb8">${esc(workout.desc)}</div>` : ""}
-    <div class="center" id="rl-advice" style="font-size:13px;letter-spacing:2px;color:var(--cyan-soft);min-height:20px"></div>` : ""}
+    ${workout ? `<div class="center hint mb4">Objectif : ${esc(KIND_LABELS[workout.kind])} &middot; ${workout.km} km${workout.paceTarget ? ` &middot; ${formatPace(workout.paceTarget)} (${paceToKmh(workout.paceTarget)})` : ""}</div>
+    ${workout.desc ? `<div class="center hint faint mb8">${esc(workout.desc)}</div>` : ""}` : ""}
+    <div class="center" id="rl-advice" style="font-size:13px;letter-spacing:2px;color:var(--cyan-soft);min-height:20px"></div>
+    <div class="row mt8" style="padding:4px 0">
+      <span class="dim" style="font-size:12px"><i class="ti ti-target"></i> Allure cible (coach)</span>
+      <span style="display:flex;align-items:center;gap:6px">
+        <button class="chip" id="rl-tgt-minus" aria-label="Cible plus rapide">&minus;5s</button>
+        <span class="white" id="rl-tgt" style="min-width:70px;text-align:center;font-size:13px"></span>
+        <button class="chip" id="rl-tgt-plus" aria-label="Cible plus lente">+5s</button>
+        <button class="chip" id="rl-tgt-off">OFF</button>
+      </span>
+    </div>
+    ${isIntervals ? `<div class="hint faint">Fractionne : coach d'allure coupe par defaut (effort et recup alternes). Fixe une cible si tu veux quand meme etre guide.</div>` : ""}
     <div class="btn-row mt16">
       <button class="btn green-btn" id="rl-toggle"><i class="ti ti-player-play"></i> DEMARRER</button>
       <button class="btn danger" id="rl-stop" disabled><i class="ti ti-flag"></i> TERMINER</button>
@@ -169,6 +207,9 @@ export function renderRunLive(workout = null, planWeek = null, planDay = null) {
   let lastHalfKm = 0;        // dernier demi-kilometre (500m) annonce a la voix (encouragement + direction)
   let goalAnnounced = false; // objectif de la seance annonce une seule fois
   const splits = [];         // [{km,t}] horodatage (s ecoules) a chaque km entier, pour l'analyse negative split
+  let coachSt = null;        // etat du coach d'allure (hysteresis, cf. paceCoachStep)
+  let coachVariant = 0;      // alterne les formulations
+  let lastCoachT = -1e9;     // derniere alerte du coach (s de course), pour espacer les encouragements
 
   const el = id => document.getElementById(id);
 
@@ -187,20 +228,26 @@ export function renderRunLive(workout = null, planWeek = null, planDay = null) {
     return dtMin / dist;
   }
 
-  // Met a jour le badge visuel a CHAQUE position (gratuit, pas de voix ici — la voix est
-  // cadencee tous les 500m par encouragementTick, pas en continu, pour ne pas etre robotique/spammy)
+  // Badge visuel a CHAQUE position (instantane, silencieux)
   function updateAdviceBadge(pace) {
-    const v = paceVerdict(pace, target);
     const adviceEl = el("rl-advice");
-    if (adviceEl && v) { adviceEl.textContent = v.label; adviceEl.style.color = v.color; }
+    if (!adviceEl) return;
+    const b = ZONE_BADGE[paceZone(pace, target)];
+    adviceEl.textContent = b ? b.label : "";
+    if (b) adviceEl.style.color = b.color;
   }
 
-  // Voix tous les 500m : encouragement varie + direction (accelere/ralentis) si necessaire.
-  // Coincide avec un km entier -> saute (deja couvert par l'annonce kilometre ci-dessous).
-  function encouragementTick(pace) {
-    const v = paceVerdict(pace, target);
-    const msg = v && v.phrase ? `${randomEncouragement()} ${v.phrase}` : randomEncouragement();
-    speak(msg, 0);
+  function renderTarget() {
+    el("rl-tgt").textContent = target ? formatPace(target) : "aucune";
+    el("rl-tgt-off").hidden = !target;
+    if (!target) el("rl-advice").textContent = "";
+  }
+
+  function setTarget(v) {
+    target = v == null ? null : Math.max(3, Math.min(12, Math.round(v * 12) / 12)); // pas de 5 s/km
+    coachSt = null; // nouvelle cible : le coach repart d'un etat neutre
+    if (!workout) setSetting("freeRunTargetPace", target);
+    renderTarget();
   }
 
   function onPos(p) {
@@ -221,29 +268,42 @@ export function renderRunLive(workout = null, planWeek = null, planDay = null) {
     }
     if (pace) updateAdviceBadge(pace);
 
-    // Annonce chaque kilometre entier franchi (priorite sur les autres annonces vocales)
+    // Annonce chaque kilometre entier franchi (priorite sur les autres annonces vocales) :
+    // temps du DERNIER km (plus fiable que l'allure glissante) + verdict vs la cible
     const kmFloor = Math.floor(totalKm);
     const kmJustAnnounced = kmFloor > lastAnnouncedKm;
     if (kmJustAnnounced) {
+      const prevT = splits.length ? splits[splits.length - 1].t : 0;
+      const kmPace = (elapsed - prevT) / 60 / (kmFloor - lastAnnouncedKm);
       lastAnnouncedKm = kmFloor;
       lastHalfKm = kmFloor * 2; // le demi-km coincide avec ce kilometre : evite le doublon d'annonce
       splits.push({ km: kmFloor, t: elapsed });
-      const elapsedTxt = fmtClock(elapsed);
-      speak(`${kmFloor} kilomètre${kmFloor > 1 ? "s" : ""}. ${pace ? "Allure " + formatPace(pace).replace(" /km", "") + " au kilomètre." : ""} Temps : ${elapsedTxt.replace(":", " minutes ")}.`, 0);
+      const z = paceZone(kmPace, target);
+      const verdict = z === "slow" ? " Trop lent pour ta cible." : z === "fast" ? " Trop rapide pour ta cible." : z === "ok" ? " Dans ta cible." : "";
+      const kmTxt = kmPace > 0 ? ` Dernier kilomètre en ${paceSpeech(kmPace)}.` : "";
+      speak(`${kmFloor} kilomètre${kmFloor > 1 ? "s" : ""} en ${durationSpeech(elapsed)}.${kmTxt}${verdict}`, 0);
     }
-    // Objectif de la seance atteint (une seule fois)
+
     if (workout && workout.km && !goalAnnounced && totalKm >= workout.km) {
+      // Objectif de la seance atteint (une seule fois)
       goalAnnounced = true;
       speak(`Objectif atteint : ${workout.km} kilomètres. Tu peux ralentir ou continuer si tu veux prolonger.`, 0);
       const adviceEl = el("rl-advice");
       if (adviceEl) { adviceEl.textContent = "OBJECTIF ATTEINT"; adviceEl.style.color = "var(--green)"; }
-    } else if (!kmJustAnnounced) {
-      // Encouragement + direction tous les 500m (independant de l'annonce kilometre ci-dessus)
-      const halfFloor = Math.floor(totalKm * 2);
-      if (halfFloor > lastHalfKm) {
-        lastHalfKm = halfFloor;
-        if (pace) encouragementTick(pace);
-      }
+    } else if (!kmJustAnnounced && target && pace && !isSpeaking()) {
+      // Coach d'allure : previent des qu'on sort durablement de la cible (trop lent / trop rapide),
+      // rappelle tant que ca dure, confirme le retour dans la cible. Hysteresis : paceCoachStep.
+      const r = paceCoachStep(coachSt, pace, target, elapsed * 1000);
+      coachSt = r.st;
+      if (r.say) { speak(coachMessage(r.say, pace, target, coachVariant++), 0); lastCoachT = elapsed; }
+    }
+
+    // Encouragement tous les 500m, uniquement quand le coach n'a rien a corriger
+    const halfFloor = Math.floor(totalKm * 2);
+    if (!kmJustAnnounced && halfFloor > lastHalfKm) {
+      lastHalfKm = halfFloor;
+      const offTarget = target && coachSt && coachSt.zone !== "ok";
+      if (pace && !offTarget && elapsed - lastCoachT > 20 && !isSpeaking()) speak(randomEncouragement(), 0);
     }
     el("rl-status").textContent = "GPS OK · EN COURSE";
   }
@@ -264,8 +324,13 @@ export function renderRunLive(workout = null, planWeek = null, planDay = null) {
   el("rl-toggle").addEventListener("click", async () => {
     if (!running) {
       if (watchId == null && !startWatch()) return;
-      if (!startedAt) { startedAt = Date.now(); speak(workout ? `C'est parti. Objectif ${workout.km} kilomètres.` : "C'est parti.", 0); }
+      if (!startedAt) {
+        startedAt = Date.now();
+        const tgt = target ? ` Allure cible ${paceSpeech(target)} au kilo.` : "";
+        speak((workout ? `C'est parti. Objectif ${workout.km} kilomètres.` : "C'est parti.") + tgt, 0);
+      }
       running = true;
+      liveRunning = true;
       await acquireWakeLock();
       tickInt = setInterval(() => { elapsed++; el("rl-clock").textContent = fmtClock(elapsed); }, 1000);
       el("rl-toggle").innerHTML = '<i class="ti ti-player-pause"></i> PAUSE';
@@ -273,22 +338,33 @@ export function renderRunLive(workout = null, planWeek = null, planDay = null) {
       const wu = el("rl-warmup"); if (wu) wu.style.display = "none"; // echauffement fait, on degage l'ecran
     } else {
       running = false;
+      liveRunning = false;
       clearInterval(tickInt);
       el("rl-toggle").innerHTML = '<i class="ti ti-player-play"></i> REPRENDRE';
       el("rl-status").textContent = "EN PAUSE";
     }
   });
 
-  // re-acquiert le wake lock quand on revient sur l'app (Android le relache en arriere-plan)
-  document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "visible" && running) acquireWakeLock();
+  // Coach vocal on/off pour CETTE course (le chip n'avait aucun listener avant la V4)
+  el("rl-voice").addEventListener("click", () => {
+    voiceOn = !voiceOn;
+    el("rl-voice").classList.toggle("on", voiceOn);
+    el("rl-voice").textContent = voiceOn ? "ACTIVE" : "COUPE";
+    if (!voiceOn) { try { speechSynthesis.cancel(); } catch (e) {} }
+    else speak("Coach vocal activé.", 0);
   });
+
+  renderTarget();
+  el("rl-tgt-minus").addEventListener("click", () => setTarget(target == null ? defaultTarget() : target - 1 / 12));
+  el("rl-tgt-plus").addEventListener("click", () => setTarget(target == null ? defaultTarget() : target + 1 / 12));
+  el("rl-tgt-off").addEventListener("click", () => setTarget(null));
 
   el("rl-stop").addEventListener("click", () => {
     if (totalKm < 0.05 || elapsed < 30) {
       if (!confirm("Course tres courte (GPS a peine demarre). Enregistrer quand meme ?")) return;
     }
     running = false;
+    liveRunning = false;
     clearInterval(tickInt);
     if (watchId != null) navigator.geolocation.clearWatch(watchId);
     if (wakeLock) { try { wakeLock.release(); } catch (e) {} wakeLock = null; }
@@ -338,7 +414,8 @@ export function renderRunBilan(data) {
     const rpeScore = parseInt(document.querySelector("#rb-rpe .chip.on")?.dataset.v) || 5;
     const pain = document.querySelector("#rb-pain .chip.on")?.dataset.v || null;
     const result = recordRun(Object.assign({}, data, { rpeScore, pain: pain || null }));
-    if (data.kind === "test") toast("Test 5K enregistre. Regenere ton plan (onglet Course) : tes allures seront recalibrees dessus.", 5000);
+    if (result.planAdapted) toast(result.planAdapted, 6000);
+    else if (data.kind === "test") toast("Test 5K enregistre. Onglet Course > RECALIBRER pour caler tes allures dessus.", 5000);
     showSystemEvents(result.events, () => renderRunFinish(result, data.distanceKm, data.durationMin));
     if (!result.events.length) renderRunFinish(result, data.distanceKm, data.durationMin);
   });

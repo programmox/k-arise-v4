@@ -1,7 +1,6 @@
 // K-Arise - integration Strava : OAuth (app API personnelle de l'utilisateur) + sync des courses.
 // Tout le reseau Strava vit ici. Offline-first : un echec de sync ne bloque jamais l'app.
-import { getState, saveState, insertRuns, getRuns } from "./store.js";
-import { adaptPlan } from "./running.js";
+import { getState, saveState, insertRuns } from "./store.js";
 
 const AUTH_URL = "https://www.strava.com/oauth/authorize";
 const TOKEN_URL = "https://www.strava.com/oauth/token";
@@ -139,13 +138,7 @@ export async function sync({ full = false } = {}) {
     .filter(a => (a.distance || 0) >= 500) // ignore les activites < 500 m
     .map(mapActivity);
 
-  const result = insertRuns(runs);
-
-  // recalage du plan si l'utilisateur decroche du volume prevu
-  if (s.running.plan) {
-    const adapted = adaptPlan(s.running.plan, getRuns(), s.running.raceDate);
-    if (adapted) { s.running.plan = adapted; s.running.planGeneratedAt = adapted.generatedAt; }
-  }
+  const result = insertRuns(runs); // recale aussi le plan course si besoin (result.planAdapted)
 
   st.lastSyncAt = new Date().toISOString();
   st.lastSyncError = null;

@@ -1,5 +1,6 @@
 // K-Arise - gestion de l'etat et persistance (local-first, zero cloud)
 // L'etat vit dans localStorage. Export/import JSON pour rendre le dossier portable (Mac -> Pixel).
+import { adaptPlan } from "./running.js";
 
 const KEY = "karise_save_v1";
 
@@ -317,6 +318,7 @@ function progressEntry(exoState, entry) {
         const idx = tiers.indexOf(e.weight);
         const nextW = idx >= 0 && idx < tiers.length - 1 ? tiers[idx + 1] : null;
         st.reps = 8; // reset a une base raisonnable sur la nouvelle charge
+        if (nextW) st.weight = nextW; // sinon 8 reps a l'ANCIEN poids = regression au lieu de progression
         changes.push({ name: e.name, note: nextW ? `passe au ${nextW} kg` : "passe au cran de kettlebell superieur" });
       } else if (next !== prev) {
         changes.push({ name: e.name, from: prev, to: next, unit: "reps" });
@@ -411,8 +413,7 @@ export function recordSession(session) {
   const before = deriveSnapshot();
 
   const entry = normalizeEntry(session);
-  s.history.unshift(entry);
-  if (s.history.length > 500) s.history.pop();
+  s.history.unshift(entry); // historique complet conserve (plus de troncature a 500 = perte de donnees)
 
   // prs/changes propres a CETTE seance : on rejoue l'historique anterieur pour obtenir l'etat juste avant
   const prevState = {};
@@ -422,7 +423,7 @@ export function recordSession(session) {
   const { prs, changes } = progressEntry(prevState, entry);
 
   recomputeDerived();
-  s.energy = Math.max(0, s.energy - Math.min(40, entry.durationMin));
+  s.energy = currentEnergy();
   saveState();
 
   const after = deriveSnapshot();
@@ -507,17 +508,29 @@ export function recordRun(data) {
 
   const entry = normalizeRunEntry(data);
   s.history.unshift(entry);
-  if (s.history.length > 500) s.history.pop();
 
   const prevBest = bestKnownPace(s.history, true);
   const isPacePr = (entry.run.distanceKm >= 3) && prevBest != null && entry.run.paceMinKm < prevBest;
 
   recomputeDerived();
-  s.energy = Math.max(0, s.energy - Math.min(35, Math.round(entry.durationMin * 0.7)));
+  s.energy = currentEnergy();
+  const planAdapted = adaptActivePlan();
   saveState();
 
   const after = deriveSnapshot();
-  return { gained: after.xp - before.xp, events: buildEvents(before, after), isPacePr, entry };
+  return { gained: after.xp - before.xp, events: buildEvents(before, after), isPacePr, entry, planAdapted };
+}
+
+// Recalage auto du plan course apres CHAQUE nouvelle course (GPS live, saisie manuelle, Strava).
+// Avant la V4 seul le sync Strava le declenchait. Retourne le message d'adaptation ou null.
+function adaptActivePlan() {
+  const s = getState();
+  if (!s.running.plan) return null;
+  const adapted = adaptPlan(s.running.plan, getRuns(), s.running.raceDate);
+  if (!adapted) return null;
+  s.running.plan = adapted;
+  s.running.planGeneratedAt = adapted.generatedAt;
+  return adapted.lastAdaptation ? adapted.lastAdaptation.message : null;
 }
 
 // Cherche une course locale (saisie manuelle ou GPS en direct, jamais encore liee a Strava)
@@ -565,13 +578,15 @@ export function insertRuns(list) {
     if (data.stravaId != null) known.add(data.stravaId);
     added++;
   }
+  let planAdapted = null;
   if (added || merged) {
     s.history.sort((a, b) => new Date(b.date) - new Date(a.date)); // recent -> ancien
-    while (s.history.length > 500) s.history.pop();
     recomputeDerived();
+    s.energy = currentEnergy();
+    planAdapted = adaptActivePlan();
   }
   saveState();
-  return { added, skipped, merged };
+  return { added, skipped, merged, planAdapted };
 }
 
 /*
@@ -606,6 +621,24 @@ export function findDuplicateRunPairs() {
 
 export function getRuns() {
   return getState().history.filter(h => h.type === "run" && h.run);
+}
+
+// ---------- Energie / recuperation globale ----------
+// Energie = 100 - fatigue residuelle. Chaque seance coute des points (muscu : min(40, duree),
+// course : min(35, duree x 0.7)) qui se dissipent avec le temps (demi-vie 18h : ~85% recupere
+// en 48h). Calculee a la volee depuis l'historique : remonte toute seule, jamais bloquee a 0.
+const ENERGY_HALF_LIFE_H = 18;
+
+export function currentEnergy(now = Date.now()) {
+  let fatigue = 0;
+  for (const h of getState().history) {
+    const ageH = (now - new Date(h.date).getTime()) / 3600000;
+    if (ageH < 0 || ageH > 7 * 24) continue;
+    const min = h.durationMin || 0;
+    const cost = h.type === "run" ? Math.min(35, Math.round(min * 0.7)) : Math.min(40, min);
+    fatigue += cost * Math.pow(0.5, ageH / ENERGY_HALF_LIFE_H);
+  }
+  return Math.max(0, Math.min(100, Math.round(100 - fatigue)));
 }
 
 // ---------- Charge d'entrainement unifiee (methode Foster : RPE seance x minutes) ----------

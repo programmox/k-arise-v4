@@ -3,7 +3,7 @@ import {
   getState, progress, muscleDebt, dailyMission,
   performanceRank, activeTitle, currentStreak,
   getActiveSession, clearActiveSession,
-  exportSave, backupReminderDue
+  exportSave, backupReminderDue, currentEnergy
 } from "./store.js";
 import { MUSCLE_LABELS } from "./engine.js";
 import { app, esc, toast, panel, go } from "./ui.js";
@@ -42,7 +42,7 @@ export function renderStatus() {
     return `<div class="stat"><span class="dim"><i class="ti ${statIcons[k]} ic"></i>${statLabels[k]}</span><span class="${cls}">${s.stats[k]}${isLagging ? " &#9888;" : ""}</span></div>`;
   }).join("");
 
-  const energyPct = Math.round(s.energy);
+  const energyPct = currentEnergy();
   const intoPct = Math.round((p.intoLevel / p.forNext) * 100);
 
   const debtHtml = debt.length
