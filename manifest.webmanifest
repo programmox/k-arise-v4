@@ -1,6 +1,6 @@
 {
-  "name": "K-Arise V2",
-  "short_name": "K-Arise 2",
+  "name": "K-Arise V4",
+  "short_name": "K-Arise 4",
   "description": "Coach muscu adaptatif facon Solo Leveling. Programme et seances express selon ta morphologie, tes perfs et ton materiel.",
   "start_url": "./index.html",
   "scope": "./",

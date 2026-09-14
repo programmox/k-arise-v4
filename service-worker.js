@@ -1,5 +1,5 @@
 // K-Arise - service worker : cache l'app pour un fonctionnement hors-ligne
-const CACHE = "karise2-v8"; // prefixe "karise2-" : ne touche jamais aux caches de la V1
+const CACHE = "karise4-v1"; // prefixe "karise4-" : ne touche jamais aux caches V1/V2
 const ASSETS = [
   "./index.html",
   "./css/style.css",
@@ -39,7 +39,7 @@ self.addEventListener("install", e => {
 
 self.addEventListener("activate", e => {
   e.waitUntil(caches.keys().then(keys =>
-    Promise.all(keys.filter(k => k.startsWith("karise2-") && k !== CACHE).map(k => caches.delete(k)))
+    Promise.all(keys.filter(k => k.startsWith("karise4-") && k !== CACHE).map(k => caches.delete(k)))
   ).then(() => self.clients.claim()));
 });
 

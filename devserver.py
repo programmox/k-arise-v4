@@ -9,7 +9,7 @@ import threading
 import webbrowser
 
 os.chdir(os.path.dirname(os.path.abspath(__file__)))
-PORT = 4174  # V2 : port distinct de la V1 (4173) pour tester les deux en parallele
+PORT = 4175  # V4 : port distinct de V1 (4173) et V2 (4174)
 
 
 class Handler(http.server.SimpleHTTPRequestHandler):
