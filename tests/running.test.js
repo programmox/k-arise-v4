@@ -232,6 +232,31 @@ test("plus de temps avant la course = objectif plus ambitieux atteignable", () =
   assert.equal(long.raceTarget.feasible, true);
 });
 
+test("volume affiche = somme reelle des seances de la semaine", () => {
+  const p = generatePlan({ goal: "10k", fitness, now: NOW });
+  p.weeks.forEach(w => {
+    const sum = Math.round(w.days.reduce((a, d) => a + d.km, 0) * 10) / 10;
+    assert.equal(w.volumeKm, sum);
+  });
+});
+
+test("plan court : une seule semaine d'affutage, pas les deux tiers du plan", () => {
+  const p = generatePlan({ goal: "10k", raceDate: "2026-10-04", fitness, now: NOW }); // 3 semaines
+  assert.equal(p.weeks.length, 3);
+  assert.deepEqual(p.weeks.map(w => w.taper), [false, false, true]);
+});
+
+test("course aberrante ecartee de l'estimation de niveau", () => {
+  const runs = [
+    { date: new Date(NOW - DAY).toISOString(), type: "run", exercises: [], durationMin: 1, run: { distanceKm: 42.2, paceMinKm: 0.02, suspect: true } },
+    run(2, 8, 6.0), run(4, 8, 6.0), run(6, 8, 6.0)
+  ];
+  const f = estimateFitness(runs, null, NOW);
+  assert.ok(f.basePace > 3, `allure de base plausible attendue, obtenu ${f.basePace}`);
+  const p = generatePlan({ goal: "10k", fitness: f, now: NOW });
+  p.weeks.forEach(w => Object.values(w.zones).forEach(z => assert.ok(z > 0, "aucune allure negative")));
+});
+
 test("test 5K pendant le plan : recalage immediat meme sous cooldown, sans double progression", () => {
   const plan = generatePlan({ goal: "10k", raceDate: "2026-11-22", fitness, targetTimeMin: 55, now: NOW - 22 * DAY });
   plan.lastAdaptedAt = new Date(NOW - 2 * DAY).toISOString();

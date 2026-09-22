@@ -22,13 +22,15 @@ export const GOAL_CHOICES = [
 ];
 
 // Benchmarks demandes a l'onboarding : patterns moteurs majeurs
+// max : borne de plausibilite. Sans elle, une saisie fantaisiste a l'onboarding donnait
+// directement le rang S, sans une seule seance — le rang perdait tout sens.
 export const BENCHMARKS = [
-  { key: "pushups", label: "Pompes max (reps d'affilee)", placeholder: "20", unit: "reps" },
-  { key: "pullups", label: "Tractions strictes max (0 si aucune)", placeholder: "5", unit: "reps" },
-  { key: "plank", label: "Gainage planche max", placeholder: "60", unit: "sec" },
-  { key: "squat", label: "Squats poids du corps max (reps)", placeholder: "30", unit: "reps" },
-  { key: "kbSwing", label: "Kettlebell swing d'affilee (reps)", placeholder: "20", unit: "reps" },
-  { key: "deadHang", label: "Suspension a la barre (dead hang)", placeholder: "30", unit: "sec" }
+  { key: "pushups", label: "Pompes max (reps d'affilee)", placeholder: "20", unit: "reps", max: 300 },
+  { key: "pullups", label: "Tractions strictes max (0 si aucune)", placeholder: "5", unit: "reps", max: 100 },
+  { key: "plank", label: "Gainage planche max", placeholder: "60", unit: "sec", max: 1800 },
+  { key: "squat", label: "Squats poids du corps max (reps)", placeholder: "30", unit: "reps", max: 1000 },
+  { key: "kbSwing", label: "Kettlebell swing d'affilee (reps)", placeholder: "20", unit: "reps", max: 500 },
+  { key: "deadHang", label: "Suspension a la barre (dead hang)", placeholder: "30", unit: "sec", max: 900 }
 ];
 
 // Quel benchmark calibre quel exercice
@@ -143,12 +145,14 @@ function makeBlock(exo, sets, bm, exoState) {
 }
 
 /*
- buildSession({ targets, minutes, equipment, profile, kettlebellOnly })
+ buildSession({ targets, minutes, equipment, profile, kettlebellOnly, variant })
  kettlebellOnly : ne retient dans le CORPS de seance que les exos necessitant une kettlebell
  (l'echauffement reste mobilite/poids du corps, pas d'equivalent kettlebell pertinent).
- Retour : { warmup:[block], main:[block], totalMin, targets }
+ variant : entier incremente par le bouton "Regenerer" — la generation est deterministe, donc
+ sans lui le bouton renvoyait exactement la meme seance et semblait casse.
+ Retour : { warmup:[block], main:[block], totalMin, targets, limited }
 */
-export function buildSession({ targets, minutes, equipment, profile, exoState, kettlebellOnly }) {
+export function buildSession({ targets, minutes, equipment, profile, exoState, kettlebellOnly, variant = 0 }) {
   const ex = allExercises();
   const bm = (profile && profile.benchmarks) || {};
   const xs = exoState || {};
@@ -162,7 +166,9 @@ export function buildSession({ targets, minutes, equipment, profile, exoState, k
      ["glute-bridge", "bird-dog", "dead-bug", "band-pull-apart"].includes(e.id))
   );
   warmCandidates.sort((a, b) => (matchesTargets(b, targets) - matchesTargets(a, targets)));
-  const warmup = warmCandidates.length ? [makeBlock(warmCandidates[0], 1, bm, xs)] : [];
+  const warmup = warmCandidates.length
+    ? [makeBlock(warmCandidates[variant % warmCandidates.length], 1, bm, xs)]
+    : [];
 
   let used = warmup.reduce((t, w) => t + blockSeconds(w.exo, w.reps, w.work) * w.sets, 0);
 
@@ -174,6 +180,13 @@ export function buildSession({ targets, minutes, equipment, profile, exoState, k
     .filter(e => !kettlebellOnly || isKb(e))
     .sort((a, b) => scoreFor(b, targets, bm) - scoreFor(a, targets, bm));
 
+  // Rotation du pool a chaque "Regenerer" : meme classement par efficacite, point de depart
+  // different, donc une vraie autre seance plutot que la meme liste a l'identique.
+  if (variant && pool.length > 1) {
+    const k = variant % pool.length;
+    pool = pool.slice(k).concat(pool.slice(0, k));
+  }
+
   if (pool.length === 0) {
     pool = ex.filter(e => e.level <= maxLevel && matchesTargets(e, targets) &&
                (kettlebellOnly ? isKb(e) : (!e.equipment || e.equipment.length === 0)))
@@ -184,27 +197,61 @@ export function buildSession({ targets, minutes, equipment, profile, exoState, k
   const main = [];
   const usedMuscles = {};
 
+  const addBlock = (exo, n) => {
+    const b = makeBlock(exo, n, bm, xs);
+    main.push(b);
+    usedMuscles[exo.primaryMuscle] = (usedMuscles[exo.primaryMuscle] || 0) + 1;
+    used += blockSeconds(exo, b.reps, b.work) * n;
+  };
+
   for (const exo of pool) {
     if (main.length >= 6) break;
     const d = effectiveDose(exo, bm, xs);
     const cost = blockSeconds(exo, d.reps, d.work) * sets;
     if (used + cost > budget && main.length >= 2) continue;
     if ((usedMuscles[exo.primaryMuscle] || 0) >= 2) continue;
-    main.push(makeBlock(exo, sets, bm, xs));
-    usedMuscles[exo.primaryMuscle] = (usedMuscles[exo.primaryMuscle] || 0) + 1;
-    used += cost;
+    addBlock(exo, sets);
     if (used >= budget) break;
   }
 
+  // Remplissage du budget : le pool s'epuise souvent AVANT le temps demande (peu de materiel,
+  // cible etroite) et la seance tombait a 5 min pour 20 demandees, sans explication. On ajoute
+  // d'abord un 3e exo par muscle, puis des series (max 5) tant que le temps le permet.
+  if (main.length) {
+    for (const exo of pool) {
+      if (main.length >= 6 || used >= budget * 0.9) break;
+      if (main.some(b => b.exo.id === exo.id)) continue;
+      if ((usedMuscles[exo.primaryMuscle] || 0) >= 3) continue;
+      const d = effectiveDose(exo, bm, xs);
+      if (used + blockSeconds(exo, d.reps, d.work) * sets > budget) continue;
+      addBlock(exo, sets);
+    }
+    for (let guard = 0; guard < 60 && used < budget * 0.9; guard++) {
+      const b = main.reduce((lo, x) => (x.sets < lo.sets ? x : lo), main[0]);
+      const cost = blockSeconds(b.exo, b.reps, b.work);
+      if (b.sets >= 5 || used + cost > budget) break;
+      b.sets++;
+      b.doseText = doseText(b.exo, b.sets, b.reps, b.work, b.weight);
+      used += cost;
+    }
+  }
+
   if (main.length === 0) {
-    ex.filter(e => e.level <= maxLevel && (kettlebellOnly ? isKb(e) : (!e.equipment || e.equipment.length === 0)))
-      .sort((a, b) => (b.efficacy || 0) - (a.efficacy || 0))
-      .slice(0, 3)
-      .forEach(exo => main.push(makeBlock(exo, sets, bm, xs)));
+    // Filet de securite : jamais de seance vide — mais il doit RESPECTER la cible et le materiel.
+    // Avant, une cible "mollets" pouvait rendre des abdos, et le mode 100 % kettlebell sortait
+    // une seance kettlebell alors que la kettlebell n'etait pas cochee dans l'inventaire.
+    const top3 = list => list.slice().sort((a, b) => (b.efficacy || 0) - (a.efficacy || 0)).slice(0, 3);
+    const base = ex.filter(e => e.level <= maxLevel && equipmentOk(e, equipment));
+    let fb = top3(base.filter(e => matchesTargets(e, targets) && (!kettlebellOnly || isKb(e))));
+    if (!fb.length) fb = top3(base.filter(e => matchesTargets(e, targets)));
+    if (!fb.length) fb = top3(base.filter(e => !e.equipment || e.equipment.length === 0));
+    fb.forEach(exo => addBlock(exo, sets));
   }
 
   const totalSec = warmup.concat(main).reduce((t, b) => t + blockSeconds(b.exo, b.reps, b.work) * b.sets, 0);
-  return { warmup, main, targets, totalMin: Math.round(totalSec / 60) };
+  const totalMin = Math.round(totalSec / 60);
+  // limited : materiel/cible trop etroits pour remplir le temps demande — l'ecran l'explique
+  return { warmup, main, targets, totalMin, limited: totalMin < minutes * 0.8 };
 }
 
 // Reconstruit une seance a partir d'exercices deja realises (refaire la meme seance),

@@ -34,10 +34,12 @@ test("KB : passage au palier superieur applique le NOUVEAU poids", () => {
   assert.equal(r.changes[0].note, "passe au 16 kg");
 });
 
-test("KB : deja au poids max -> garde le poids, message generique", () => {
+test("KB : deja au poids max -> garde le poids et continue en reps (plus de reset a 8)", () => {
   const r = store.recordSession(kbSession(16, 16, "facile"));
-  assert.equal(store.getExoState("kb-goblet-squat").weight, 16);
-  assert.equal(r.changes[0].note, "passe au cran de kettlebell superieur");
+  const st = store.getExoState("kb-goblet-squat");
+  assert.equal(st.weight, 16);
+  assert.equal(st.reps, 18); // 16 + 2, au lieu d'un retour a 8 qui annulait la progression
+  assert.match(r.changes[0].note, /charge max atteinte/);
 });
 
 test("KB : progression normale en reps (non-regression)", () => {
@@ -111,4 +113,127 @@ test("Strava : fusionne une course saisie a la main datee a l'heure de depart", 
   store.recordRun({ date: start.toISOString(), distanceKm: 10, durationSec: 3120, source: "manual" });
   const r = store.insertRuns([{ date: new Date(start.getTime() + 5 * 60000).toISOString(), source: "strava", stravaId: 9, distanceKm: 10.1, durationMin: 52 }]);
   assert.equal(r.merged, 1);
+});
+
+test("Strava : la fusion adopte duree ET distance Strava (allure coherente)", () => {
+  const start = new Date(Date.now() - DAY);
+  store.recordRun({ date: start.toISOString(), distanceKm: 10, durationSec: 3029, source: "manual" });
+  store.insertRuns([{ date: start.toISOString(), source: "strava", stravaId: 11, distanceKm: 10.42, durationSec: 3029 }]);
+  const run = store.getRuns()[0].run;
+  assert.equal(run.distanceKm, 10.42);
+  assert.equal(run.durationSec, 3029);
+  assert.equal(run.paceMinKm, Math.round((3029 / 60 / 10.42) * 100) / 100); // 4.84, plus 4.80
+});
+
+// ---------- Etape 0 : sauvegarde assainie ----------
+test("sauvegarde : historique remis dans l'ordre au chargement", () => {
+  const mk = (daysAgo, km) => ({ date: new Date(Date.now() - daysAgo * DAY).toISOString(), type: "run", durationMin: 30, exercises: [], run: { distanceKm: km, paceMinKm: 6 } });
+  mem.set("karise_save_v4", JSON.stringify({ history: [mk(30, 1), mk(1, 2), mk(10, 3)] }));
+  const s = store.loadState();
+  const dates = s.history.map(h => new Date(h.date).getTime());
+  assert.deepEqual(dates, [...dates].sort((a, b) => b - a)); // recent -> ancien
+});
+
+test("sauvegarde : entrees malformees ecartees au lieu de casser l'app", () => {
+  mem.set("karise_save_v4", JSON.stringify({
+    history: [
+      { date: "hier", type: "express", durationMin: 20, exercises: [] },                   // date illisible
+      { date: new Date().toISOString(), type: "express", durationMin: 20, exercises: [null, { id: "push-up", sets: 3, type: "reps", actualReps: 10, rpe: "correct" }] },
+      null
+    ],
+    goals: "dos",          // chaine au lieu d'un tableau
+    equipment: null,
+    profile: { benchmarks: { pushups: 99999 } }
+  }));
+  const s = store.loadState();
+  assert.equal(s.history.length, 1);
+  assert.equal(s.history[0].exercises.length, 1);
+  assert.deepEqual(s.goals, []);
+  assert.deepEqual(s.equipment, []);
+  assert.equal(s.profile.benchmarks.pushups, 300); // borne de plausibilite
+  store.recomputeDerived(); // ne doit plus jeter
+  assert.deepEqual(store.muscleDebt(), []);
+});
+
+test("sauvegarde : cle __proto__ ignoree", () => {
+  mem.set("karise_save_v4", JSON.stringify(JSON.parse('{"__proto__":{"pollue":true},"xp":10}')));
+  store.loadState();
+  assert.equal({}.pollue, undefined);
+  assert.equal(Object.getPrototypeOf(store.getState()), Object.prototype);
+});
+
+test("migration : l'ancienne cle V1 est reprise sans etre detruite", () => {
+  mem.clear();
+  const legacy = { onboarded: true, xp: 500, history: [], profile: { name: "Karim" } };
+  mem.set("karise_save_v1", JSON.stringify(legacy));
+  const s = store.loadState();
+  assert.equal(s.profile.name, "Karim");
+  assert.ok(mem.has("karise_save_v4"));                       // copie V4 ecrite
+  assert.equal(JSON.parse(mem.get("karise_save_v1")).xp, 500); // V1 intacte pour les anciennes versions
+});
+
+// ---------- Etape 1 : le coach ne ment plus ----------
+test("XP non finie : plus de gel de l'app", () => {
+  assert.deepEqual(store.levelFromXp(Infinity), { level: 1, intoLevel: 0, forNext: 100 });
+  assert.deepEqual(store.levelFromXp(NaN), { level: 1, intoLevel: 0, forNext: 100 });
+  const r = store.recordSession({ type: "libre", durationMin: Number("1e400"), exercises: [{ id: "push-up", name: "Pompes", primaryMuscle: "pectoraux", sets: 3, type: "reps", actualReps: 10, rpe: "correct" }] });
+  assert.ok(Number.isFinite(r.gained));
+  assert.ok(store.getState().history[0].durationMin <= 600); // borne a la source
+});
+
+test("titres : acquis une fois, jamais repris (cliquet)", () => {
+  const s = store.getState();
+  const day = i => new Date(Date.now() - i * DAY).toISOString();
+  for (let i = 0; i < 8; i++) {
+    s.history.push({ date: day(i), type: "express", durationMin: 20, exercises: [{ id: "push-up", name: "Pompes", primaryMuscle: "pectoraux", sets: 3, type: "reps", actualReps: 10, rpe: "correct" }] });
+  }
+  store.recomputeDerived();
+  assert.ok(store.getState().titles.includes("discipline"));
+  const xpAvecSerie = store.getState().xp;
+  // la serie est cassee : on supprime les 2 jours les plus recents
+  s.history = s.history.filter(h => new Date(h.date).getTime() < Date.now() - 2 * DAY);
+  store.recomputeDerived();
+  assert.ok(store.getState().titles.includes("discipline"), "le titre ne doit pas etre revoque");
+  assert.ok(store.getState().xp < xpAvecSerie); // moins de seances, mais le bonus du titre reste
+});
+
+test("rang : une seule valeur saisie ne donne plus le rang S", () => {
+  const s = store.getState();
+  s.profile.benchmarks = { plank: 300 };
+  assert.equal(store.performanceRank().rank, "D");
+  s.profile.benchmarks = { plank: 300, pushups: 75, pullups: 32, squat: 120 };
+  assert.equal(store.performanceRank().rank, "S"); // le rang reste atteignable, sur les 4 mouvements
+});
+
+test("kettlebell au palier max : plus de dent de scie, on progresse en reps", () => {
+  const s = store.getState();
+  s.settings.kbWeights = [8, 12, 16];
+  const kb = (reps) => ({ type: "express", durationMin: 20, exercises: [{ id: "kb-goblet-squat", name: "Goblet squat", primaryMuscle: "jambes", sets: 3, type: "reps", actualReps: reps, weight: 16, rpe: "facile" }] });
+  let reps = 16;
+  for (let i = 0; i < 6; i++) {
+    store.recordSession(kb(reps));
+    const st = store.getExoState("kb-goblet-squat");
+    assert.equal(st.weight, 16);
+    assert.ok(st.reps > reps, `les reps doivent monter (etait ${reps}, devient ${st.reps})`);
+    reps = st.reps;
+  }
+  assert.ok(reps >= 28, `progression reelle attendue, obtenu ${reps}`);
+});
+
+test("charge d'entrainement : pas d'alerte avant 3 semaines d'historique", () => {
+  const s = store.getState();
+  for (let i = 0; i < 3; i++) {
+    s.history.push({ date: new Date(Date.now() - i * DAY).toISOString(), type: "express", durationMin: 40, exercises: [{ id: "push-up", name: "Pompes", primaryMuscle: "pectoraux", sets: 3, type: "reps", actualReps: 10, rpe: "dur" }] });
+  }
+  store.recomputeDerived();
+  const load = store.trainingLoad();
+  assert.equal(load.ratio, null);
+  assert.equal(load.level, "info");
+});
+
+test("course aberrante marquee suspecte (saut GPS)", () => {
+  const r = store.recordRun({ distanceKm: 42.2, durationMin: 1 });
+  assert.equal(r.entry.run.suspect, true);
+  const ok = store.recordRun({ distanceKm: 10, durationSec: 3000 });
+  assert.equal(ok.entry.run.suspect, false);
 });

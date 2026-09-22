@@ -40,17 +40,27 @@ export class PhaseTimer {
     this.paused = true;
   }
 
+  // Le temps restant se deduit d'une ECHEANCE absolue, pas d'un compteur decremente a chaque tick :
+  // un onglet en arriere-plan ou un ecran eteint fait ralentir setInterval (~1 fois/min sur Android),
+  // et le chrono se figeait — on revenait a la seance avec 12 s affichees 3 minutes plus tard.
+  _arm() {
+    clearInterval(this._int);
+    this._deadline = Date.now() + this.remaining * 1000;
+    this._int = setInterval(() => this._step(), 200);
+  }
+
   start() {
     if (this.running) return;
     this.running = true;
     this.paused = false;
     this._emitPhaseStart();
-    this._int = setInterval(() => this._step(), 1000);
+    this._arm();
   }
 
   pause() {
     this.paused = true;
     this.running = false;
+    this._syncRemaining();
     clearInterval(this._int);
   }
 
@@ -58,7 +68,7 @@ export class PhaseTimer {
     if (this.running) return;
     this.running = true;
     this.paused = false;
-    this._int = setInterval(() => this._step(), 1000);
+    this._arm();
   }
 
   toggle() { this.paused ? this.resume() : this.pause(); }
@@ -66,7 +76,7 @@ export class PhaseTimer {
   skip() {
     clearInterval(this._int);
     this._next(true);
-    if (!this.paused) { this._int = setInterval(() => this._step(), 1000); }
+    if (!this.paused && this.running) this._arm();
   }
 
   stop() {
@@ -75,17 +85,26 @@ export class PhaseTimer {
     this.paused = true;
   }
 
+  _syncRemaining() {
+    if (this._deadline) this.remaining = Math.max(0, Math.ceil((this._deadline - Date.now()) / 1000));
+  }
+
   _step() {
-    this.remaining--;
-    if (this.remaining <= 3 && this.remaining > 0) beep(660, 0.08, 0.12);
-    if (this.cb.onTick) this.cb.onTick(this.remaining, this.phases[this.index], this.index);
-    if (this.remaining <= 0) {
-      beep(990, 0.18, 0.25);
-      vibrate(120);
-      clearInterval(this._int);
-      this._next(false);
-      if (!this.paused && this.running) this._int = setInterval(() => this._step(), 1000);
+    const left = Math.max(0, Math.ceil((this._deadline - Date.now()) / 1000));
+    if (left === this.remaining && left > 0) return; // meme seconde : rien a annoncer
+    const prev = this.remaining;
+    this.remaining = left;
+    if (left > 0) {
+      if (left <= 3 && left < prev) beep(660, 0.08, 0.12);
+      if (this.cb.onTick) this.cb.onTick(left, this.phases[this.index], this.index);
+      return;
     }
+    if (this.cb.onTick) this.cb.onTick(0, this.phases[this.index], this.index);
+    beep(990, 0.18, 0.25);
+    vibrate(120);
+    clearInterval(this._int);
+    this._next(false);
+    if (!this.paused && this.running) this._arm();
   }
 
   _next(manual) {
@@ -93,6 +112,7 @@ export class PhaseTimer {
     if (this.index >= this.phases.length) {
       this.running = false;
       this.paused = true;
+      clearInterval(this._int);
       beep(1200, 0.3, 0.3); vibrate([120, 80, 200]);
       if (this.cb.onDone) this.cb.onDone();
       return;

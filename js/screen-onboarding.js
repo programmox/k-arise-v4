@@ -52,7 +52,7 @@ function obStep2() {
 }
 function obStep3() {
   return `<div class="hint mb12">Tes perfs habituelles, pour calibrer la difficulte. Laisse vide si tu ne sais pas (0 tractions si aucune).</div>
-    ${BENCHMARKS.map(b => `<label class="field">${esc(b.label)}</label><input type="number" min="0" id="bm-${b.key}" value="${obDraft.benchmarks[b.key] ?? ""}" placeholder="${esc(b.placeholder)}" />`).join("")}`;
+    ${BENCHMARKS.map(b => `<label class="field">${esc(b.label)}</label><input type="number" min="0" max="${b.max}" id="bm-${b.key}" value="${obDraft.benchmarks[b.key] ?? ""}" placeholder="${esc(b.placeholder)}" />`).join("")}`;
 }
 
 function renderObStep() {
@@ -96,7 +96,8 @@ function obCollect() {
     obDraft.equipment = [...document.querySelectorAll("#ob-equip .chip.on")].map(c => c.dataset.equip);
   } else if (obStep === 3) {
     const bm = {};
-    BENCHMARKS.forEach(b => { const val = v(`bm-${b.key}`).value; if (val !== "") bm[b.key] = parseInt(val) || 0; });
+    // borne de plausibilite : le rang se calcule dessus, une valeur fantaisiste le viderait de sens
+    BENCHMARKS.forEach(b => { const val = v(`bm-${b.key}`).value; if (val !== "") bm[b.key] = Math.max(0, Math.min(b.max, parseInt(val) || 0)); });
     obDraft.benchmarks = bm;
   }
 }

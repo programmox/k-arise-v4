@@ -98,7 +98,9 @@ function median(arr) {
 */
 export function estimateFitness(runs, questionnaire, now = Date.now()) {
   const cutoff = now - 8 * WEEK_MS; // 8 semaines
-  const recent = (runs || []).filter(h => new Date(h.date).getTime() >= cutoff);
+  // Les courses a l'allure impossible (saut GPS, saisie fausse ; marquees run.suspect) sont
+  // ecartees : une seule suffisait a produire des zones d'allure negatives dans tout le plan.
+  const recent = (runs || []).filter(h => new Date(h.date).getTime() >= cutoff && !(h.run && h.run.suspect));
 
   // Test 5K chrono recent : la seule mesure MAXIMALE. Les allures d'entrainement sous-maximales
   // sont biaisees (les debutants courent tout trop vite) ; un test ecrase la mediane pour les zones.
@@ -328,7 +330,9 @@ export function generatePlan({ goal, raceDate, fitness, targetTimeMin, startDate
   const out = [];
   let prevVol = vol;
   for (let w = 1; w <= weeks; w++) {
-    const isTaper = w >= weeks - 1;
+    // Affutage sur les 2 dernieres semaines, sauf plan court (<4 sem) ou ca reviendrait a
+    // n'entrainer que de l'affutage : la derniere semaine suffit alors.
+    const isTaper = weeks >= 4 ? w >= weeks - 1 : w === weeks;
     const isDeload = !isTaper && w % 4 === 0;
     let volumeKm;
     // Taper : 2 semaines, volume -40% puis -55% du pic REELLEMENT atteint (prevVol, pas la
@@ -388,7 +392,11 @@ export function generatePlan({ goal, raceDate, fitness, targetTimeMin, startDate
       keep.forEach((d, i) => { d.dayName = slots[Math.floor((i + 0.5) * slots.length / keep.length)]; });
       weekDays = keep.concat(race);
     }
-    out.push({ num: w, volumeKm, deload: isDeload, taper: isTaper, zones: wz, days: weekDays });
+    // Volume affiche = SOMME REELLE des seances de la semaine. Avant, c'etait la cible theorique
+    // (28+20+30 % = 78 % seulement, 159 % la semaine de course) : le plan affichait un volume
+    // qu'il ne prescrivait pas, et adaptPlan mesurait le decrochage contre ce chiffre faux.
+    const realVolume = Math.round(weekDays.reduce((a, d) => a + (d.km || 0), 0) * 10) / 10;
+    out.push({ num: w, volumeKm: realVolume, deload: isDeload, taper: isTaper, zones: wz, days: weekDays });
   }
   return {
     goal, raceTarget, raceDate: raceDate || null, short, startDate: start.toISOString(),

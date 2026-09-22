@@ -3,6 +3,11 @@ import { getState, recoveryAdvice, recordSession, setActiveSession, getActiveSes
 import { loadExercises, buildSession, toPhaseSequence, videoUrl, exoImageUrl, MUSCLE_LABELS, EQUIPMENT_LABELS, GOAL_CHOICES, stretchesForMuscles } from "./engine.js";
 import { PhaseTimer, fmt } from "./timer.js";
 import { app, esc, toast, panel, go, navTo, setHeader, showSystemEvents, stepper, exoFigure, syncFigure } from "./ui.js";
+import { keepAwake, releaseAwake } from "./wakelock.js";
+
+// Incremente a chaque "Regenerer" : la generation est deterministe, sans ca le bouton
+// renvoyait exactement la meme seance.
+let genVariant = 0;
 
 // ====================================================================
 // EXPRESS (configuration)
@@ -58,7 +63,8 @@ export function renderExpress() {
     btn.disabled = true; btn.innerHTML = '<i class="ti ti-loader-2"></i> GENERATION...';
     try {
       await loadExercises();
-      const session = buildSession({ targets, minutes, equipment: s.equipment, profile: s.profile, exoState: s.exoState, kettlebellOnly: s.settings.kettlebellOnly });
+      const session = buildSession({ targets, minutes, equipment: s.equipment, profile: s.profile, exoState: s.exoState, kettlebellOnly: s.settings.kettlebellOnly, variant: genVariant });
+      session.requestedMin = minutes;
       let advice = recoveryAdvice(targets);
       // interference course -> muscu : une course de qualite < 24h charge deja les jambes
       const inter = interferenceForLegs(targets);
@@ -112,6 +118,7 @@ function renderSessionPreview(session, advice) {
     <div class="section-label"><i class="ti ti-list-check"></i> QUETE GENEREE &middot; ~${session.totalMin} MIN</div>
     ${adviceBanner(advice)}
     <div class="hint mb12">Cibles : ${session.targets.map(t => esc(MUSCLE_LABELS[t] || t)).join(", ")}. Echauffement inclus.</div>
+    ${session.limited ? `<div class="hint orange mb12"><i class="ti ti-alert-triangle"></i> Seance plus courte que demandee (~${session.totalMin} min${session.requestedMin ? " sur " + session.requestedMin : ""}) : ton materiel et ces cibles n'offrent pas assez d'exercices. Coche d'autres zones, ajoute du materiel dans Profil &gt; Inventaire, ou enchaine un 2e tour.</div>` : ""}
     ${session.warmup.length ? `<div class="section-label faint">ECHAUFFEMENT</div>${session.warmup.map(exerciseCard).join("")}` : ""}
     <div class="section-label faint mt12">SEANCE</div>
     ${session.main.map(exerciseCard).join("")}
@@ -124,7 +131,10 @@ function renderSessionPreview(session, advice) {
     btn.addEventListener("click", () => btn.closest(".exo").querySelector(".exo-cues").classList.toggle("show")));
 
   document.getElementById("start-session").addEventListener("click", () => renderSessionPlayer(session));
-  document.getElementById("regen").addEventListener("click", () => document.getElementById("ex-build").click());
+  document.getElementById("regen").addEventListener("click", () => {
+    genVariant++;
+    document.getElementById("ex-build").click();
+  });
 }
 
 // ====================================================================
@@ -136,6 +146,7 @@ let activeTimer = null;
 export function pauseActiveTimer() {
   if (activeTimer && activeTimer.running) activeTimer.pause();
   activeTimer = null;
+  releaseAwake(); // on quitte la seance : le telephone retrouve sa mise en veille normale
 }
 
 export function renderSessionPlayer(session, startIndex = 0) {
@@ -258,11 +269,15 @@ export function renderSessionPlayer(session, startIndex = 0) {
     },
     onDone: () => {
       const realMin = session.startedAt ? Math.max(1, Math.round((Date.now() - session.startedAt) / 60000)) : session.totalMin;
+      releaseAwake();
       clearActiveSession();
       renderBilan(session, realMin);
     }
   });
   activeTimer = timer;
+  // Ecran maintenu allume pendant toute la seance : poser le telephone entre deux series ne doit
+  // ni eteindre l'ecran ni faire ralentir le chrono (Android bride les timers en arriere-plan).
+  keepAwake();
 
   timer.index = startIndex;
   timer.remaining = phases[startIndex].seconds;

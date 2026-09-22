@@ -2,7 +2,12 @@
 // L'etat vit dans localStorage. Export/import JSON pour rendre le dossier portable (Mac -> Pixel).
 import { adaptPlan } from "./running.js";
 
-const KEY = "karise_save_v1";
+// Cle PROPRE a la V4. Les V1/V2/V3 partagent "karise_save_v1" et TRONQUENT l'historique a 500
+// entrees : tant qu'on partageait la cle, ouvrir une vieille version detruisait le surplus.
+// Migration : on lit l'ancienne cle une seule fois (elle reste intacte pour les anciennes versions).
+const KEY = "karise_save_v4";
+const LEGACY_KEY = "karise_save_v1";
+const SCHEMA_VERSION = 4;
 
 const RANKS = [
   { rank: "E", min: 1 },
@@ -14,6 +19,7 @@ const RANKS = [
 ];
 
 const DEFAULT_STATE = {
+  schemaVersion: SCHEMA_VERSION,
   onboarded: false,
   profile: {
     name: "",
@@ -62,9 +68,10 @@ let state = null;
 
 export function loadState() {
   try {
-    const raw = localStorage.getItem(KEY);
+    const raw = localStorage.getItem(KEY) || localStorage.getItem(LEGACY_KEY); // reprise V1/V2/V3
     if (raw) {
       state = mergeDefaults(JSON.parse(raw));
+      if (!localStorage.getItem(KEY)) saveState(); // fige la copie V4 des le premier chargement
     } else {
       state = structuredClone(DEFAULT_STATE);
       state.createdAt = new Date().toISOString();
@@ -76,23 +83,144 @@ export function loadState() {
   return state;
 }
 
+// ---------- Assainissement de la sauvegarde (import ET chargement normal) ----------
+// Une seule porte d'entree : tout ce qui vient du disque passe par ici. Sans ca, une sauvegarde
+// bricolee, ecrite par une ancienne version ou abimee produit soit un ECRAN BLANC (une entree
+// d'historique malformee casse recomputeDerived), soit pire : un historique NON TRIE, qui eteint
+// silencieusement trainingLoad (break a 28 j) et recoveryStatus (1re occurrence) — le coach dit
+// alors l'inverse de la verite, sans aucune erreur visible.
+const MAX = { durationMin: 600, distanceKm: 300, reps: 1000, work: 7200, weight: 500, sets: 30, elevation: 10000, hr: 250, rpeScore: 10, xp: 1e9 };
+const BENCH_MAX = { pushups: 300, pullups: 100, plank: 1800, squat: 1000, kbSwing: 500, deadHang: 900 };
+const RPE_WORDS = ["facile", "correct", "dur"];
+
+function numOr(v, max, fallback = null, min = 0) {
+  const n = Number(v);
+  if (v == null || v === "" || !Number.isFinite(n)) return fallback;
+  return Math.max(min, Math.min(max, n));
+}
+const strOr = (v, fallback = null) => (typeof v === "string" ? v : fallback);
+const strArray = v => (Array.isArray(v) ? v.filter(x => typeof x === "string") : []);
+
+// Date lisible -> ISO ; null si illisible (une date invalide empoisonne energie et recuperation)
+function isoDate(v) {
+  const t = new Date(v).getTime();
+  return Number.isFinite(t) ? new Date(t).toISOString() : null;
+}
+
+function sanitizeRun(r) {
+  const distanceKm = numOr(r.distanceKm, MAX.distanceKm, 0.1, 0.01);
+  const durationSec = numOr(r.durationSec, MAX.durationMin * 60);
+  const paceMinKm = numOr(r.paceMinKm, 120);
+  return {
+    distanceKm, durationSec, paceMinKm,
+    avgHr: numOr(r.avgHr, MAX.hr),
+    elevation: numOr(r.elevation, MAX.elevation),
+    kind: strOr(r.kind),
+    app: strOr(r.app),
+    planWeek: numOr(r.planWeek, 100),
+    planDay: numOr(r.planDay, 10),
+    rpeScore: numOr(r.rpeScore, MAX.rpeScore),
+    pain: r.pain === "legere" || r.pain === "forte" ? r.pain : null,
+    // allure aberrante (saut GPS, saisie fausse) : conservee mais ecartee des estimations
+    suspect: r.suspect === true || (!!paceMinKm && (paceMinKm < 2.5 || paceMinKm > 15)),
+    splits: Array.isArray(r.splits)
+      ? r.splits.filter(sp => sp && Number.isFinite(Number(sp.km)) && Number.isFinite(Number(sp.t)))
+                .map(sp => ({ km: Number(sp.km), t: Number(sp.t) }))
+      : null
+  };
+}
+
+function sanitizeEntry(h) {
+  if (!h || typeof h !== "object") return null;
+  const date = isoDate(h.date);
+  if (!date) return null;
+  const isRun = h.type === "run" && h.run && typeof h.run === "object";
+  if (!isRun && !Array.isArray(h.exercises)) return null;
+  const entry = {
+    date,
+    type: strOr(h.type, "express"),
+    source: strOr(h.source, isRun ? "manual" : null),
+    stravaId: h.stravaId ?? null,
+    durationMin: numOr(h.durationMin, MAX.durationMin, 0),
+    // elements null/malformes ecartes : bumpStatsFromSession, recoveryStatus et muscleDebt
+    // les lisent sans garde et faisaient planter toute l'app
+    exercises: (Array.isArray(h.exercises) ? h.exercises : [])
+      .filter(e => e && typeof e === "object" && typeof e.id === "string")
+      .map(e => ({
+        id: e.id,
+        name: strOr(e.name, e.id),
+        primaryMuscle: strOr(e.primaryMuscle),
+        sets: numOr(e.sets, MAX.sets, 1, 1),
+        type: strOr(e.type),
+        actualReps: numOr(e.actualReps, MAX.reps),
+        actualWork: numOr(e.actualWork, MAX.work),
+        weight: numOr(e.weight, MAX.weight),
+        rpe: RPE_WORDS.includes(e.rpe) ? e.rpe : null
+      }))
+  };
+  if (isRun) entry.run = sanitizeRun(h.run);
+  return entry;
+}
+
+function sanitizeExoState(raw) {
+  const out = {};
+  if (!raw || typeof raw !== "object") return out;
+  for (const id of Object.keys(raw)) {
+    if (id === "__proto__" || id === "constructor") continue;
+    const st = raw[id];
+    if (!st || typeof st !== "object") continue;
+    out[id] = {
+      reps: numOr(st.reps, MAX.reps), work: numOr(st.work, MAX.work), weight: numOr(st.weight, MAX.weight),
+      prReps: numOr(st.prReps, MAX.reps), prWork: numOr(st.prWork, MAX.work), prWeight: numOr(st.prWeight, MAX.weight),
+      lastRpe: RPE_WORDS.includes(st.lastRpe) ? st.lastRpe : null
+    };
+  }
+  return out;
+}
+
+// Copie par LISTE BLANCHE : un JSON hostile ("__proto__", cles inconnues) n'atteint jamais l'etat.
 function mergeDefaults(saved) {
   const s = structuredClone(DEFAULT_STATE);
-  Object.assign(s, saved);
-  s.profile = Object.assign({}, DEFAULT_STATE.profile, saved.profile || {});
-  s.profile.benchmarks = Object.assign({}, (saved.profile && saved.profile.benchmarks) || {});
-  s.stats = Object.assign({}, DEFAULT_STATE.stats, saved.stats || {});
-  s.exoState = Object.assign({}, saved.exoState || {});
-  s.titles = Array.isArray(saved.titles) ? saved.titles.slice() : [];
-  s.settings = Object.assign({}, DEFAULT_STATE.settings, saved.settings || {});
-  s.running = Object.assign({}, DEFAULT_STATE.running, saved.running || {});
-  s.strava = Object.assign({}, DEFAULT_STATE.strava, saved.strava || {});
-  // Robustesse : ne garder que les entrees bien formees (protege tous les parcours
-  // qui iterent l'historique). Une seance muscu a exercises[], un run a run{} ;
-  // on normalise exercises:[] sur les runs pour que tous les iterateurs restent valides.
+  if (!saved || typeof saved !== "object") return s;
+  s.schemaVersion = SCHEMA_VERSION;
+  s.onboarded = saved.onboarded === true;
+  s.profile = Object.assign({}, DEFAULT_STATE.profile, saved.profile && typeof saved.profile === "object" ? saved.profile : {});
+  s.profile.benchmarks = {};
+  const bm = (saved.profile && saved.profile.benchmarks) || {};
+  for (const k of Object.keys(BENCH_MAX)) {
+    const v = numOr(bm[k], BENCH_MAX[k]);
+    if (v != null) s.profile.benchmarks[k] = Math.round(v);
+  }
+  s.profile.age = numOr(s.profile.age, 120);
+  s.profile.weightKg = numOr(s.profile.weightKg, 400);
+  s.profile.heightCm = numOr(s.profile.heightCm, 260);
+  s.goals = strArray(saved.goals);
+  s.equipment = strArray(saved.equipment);
+  s.pantry = strArray(saved.pantry);
+  s.titles = strArray(saved.titles);
+  s.stats = Object.assign({}, DEFAULT_STATE.stats, saved.stats && typeof saved.stats === "object" ? saved.stats : {});
+  for (const k of Object.keys(s.stats)) s.stats[k] = numOr(s.stats[k], 99, 5);
+  s.exoState = sanitizeExoState(saved.exoState);
+  s.settings = Object.assign({}, DEFAULT_STATE.settings, saved.settings && typeof saved.settings === "object" ? saved.settings : {});
+  s.settings.hiddenExo = (s.settings.hiddenExo && typeof s.settings.hiddenExo === "object") ? s.settings.hiddenExo : {};
+  s.settings.kbWeights = Array.isArray(s.settings.kbWeights)
+    ? s.settings.kbWeights.map(w => numOr(w, MAX.weight)).filter(w => w > 0).sort((a, b) => a - b)
+    : DEFAULT_STATE.settings.kbWeights.slice();
+  s.running = Object.assign({}, DEFAULT_STATE.running, saved.running && typeof saved.running === "object" ? saved.running : {});
+  s.strava = Object.assign({}, DEFAULT_STATE.strava, saved.strava && typeof saved.strava === "object" ? saved.strava : {});
+  s.activeSession = saved.activeSession && typeof saved.activeSession === "object" ? saved.activeSession : null;
+  s.photoDir = strOr(saved.photoDir);
+  s.lastBackupAt = isoDate(saved.lastBackupAt);
+  s.createdAt = isoDate(saved.createdAt) || new Date().toISOString();
+  s.updatedAt = isoDate(saved.updatedAt);
+  s.xp = numOr(saved.xp, MAX.xp, 0);
+  s.energy = numOr(saved.energy, 100, 100);
+  // Historique : entrees assainies puis TRIEES du plus recent au plus ancien (invariant dont
+  // dependent trainingLoad, recoveryStatus, painStatus, adaptPlan et bestKnownPace)
   s.history = (Array.isArray(saved.history) ? saved.history : [])
-    .filter(h => h && (Array.isArray(h.exercises) || (h.type === "run" && h.run)))
-    .map(h => (Array.isArray(h.exercises) ? h : Object.assign({ exercises: [] }, h)));
+    .map(sanitizeEntry)
+    .filter(Boolean)
+    .sort((a, b) => new Date(b.date) - new Date(a.date));
   return s;
 }
 
@@ -143,9 +271,12 @@ export function saveState() {
 
 // ---------- Niveau / rang ----------
 export function levelFromXp(xp) {
-  // courbe simple : niveau n demande 100 * n XP cumule croissant
+  // courbe simple : niveau n demande 100 * n XP cumule croissant.
+  // Fonction TOTALE : une XP non finie (saisie 1e400 -> Infinity) faisait tourner la boucle
+  // a l'infini et gelait l'app entiere, sans message.
+  if (!Number.isFinite(xp) || xp <= 0) return { level: 1, intoLevel: 0, forNext: 100 };
   let lvl = 1, need = 100, acc = 0;
-  while (xp >= acc + need) { acc += need; lvl++; need = 100 + (lvl - 1) * 60; }
+  while (xp >= acc + need && lvl < 1000) { acc += need; lvl++; need = 100 + (lvl - 1) * 60; }
   return { level: lvl, intoLevel: xp - acc, forNext: need };
 }
 
@@ -195,19 +326,22 @@ function bestMetrics() {
     pullups: Math.max(bm.pullups || 0, pr("pull-up", "prReps")),          // strictes uniquement (assistee exclue)
     pushups: Math.max(bm.pushups || 0, pr("push-up", "prReps")),
     plank: Math.max(bm.plank || 0, pr("plank", "prWork"), pr("hollow-hold", "prWork")),
-    squat: Math.max(bm.squat || 0, pr("kb-goblet-squat", "prReps"))
+    // squats au POIDS DU CORPS : le goblet squat est leste, ses reps ne se comparent pas
+    // a ce bareme (elles dependent de la kettlebell utilisee)
+    squat: bm.squat || 0
   };
 }
 
-// Rang global = moyenne des paliers sur les mouvements renseignes
+// Rang global = moyenne des paliers sur les QUATRE mouvements du bareme. Un mouvement non
+// renseigne compte comme palier 0 : sinon une seule valeur saisie (ex. gainage 300 s) suffisait
+// a decrocher le rang S, ce qui vidait le rang de son sens.
 export function performanceRank() {
   const m = bestMetrics();
-  const keys = Object.keys(RANK_THRESHOLDS).filter(k => m[k] > 0);
-  if (keys.length === 0) return { rank: "E", index: 0, detail: m, tiers: {} };
+  const keys = Object.keys(RANK_THRESHOLDS);
   const tiers = {};
   let sum = 0;
-  for (const k of keys) { tiers[k] = tierFor(k, m[k]); sum += tiers[k]; }
-  const index = Math.round(sum / keys.length);
+  for (const k of keys) { tiers[k] = tierFor(k, m[k] || 0); sum += tiers[k]; }
+  const index = Math.max(0, Math.min(RANK_LETTERS.length - 1, Math.round(sum / keys.length)));
   return { rank: RANK_LETTERS[index], index, detail: m, tiers };
 }
 
@@ -275,10 +409,12 @@ export function activeTitle() {
 // Instantane de l'etat de jeu pour detecter les evenements (rang up, titres, niveau, streak)
 function deriveSnapshot() {
   const p = progress();
+  // titres = ceux REELLEMENT acquis (etat, cliquet) et non recalcules : sinon perdre une serie
+  // revoquait le titre et son XP, puis la pop-up "NOUVEAU TITRE" revenait a chaque re-franchissement
   return {
     xp: p.xp, level: p.level,
     rankIndex: performanceRank().index, rank: performanceRank().rank,
-    titles: earnedTitleIds(), streak: currentStreak()
+    titles: getState().titles.slice(), streak: currentStreak()
   };
 }
 
@@ -311,17 +447,24 @@ function progressEntry(exoState, entry) {
       next = clampN(next, 5, 40);
       st.reps = next;
       if (e.weight != null) st.weight = e.weight;
-      if (e.weight != null && e.rpe === "facile" && next >= 18) {
+      const tiers = (getState().settings.kbWeights || []).slice().sort((a, b) => a - b);
+      const idx = e.weight != null ? tiers.indexOf(e.weight) : -1;
+      const nextW = idx >= 0 && idx < tiers.length - 1 ? tiers[idx + 1] : null;
+      if (e.weight != null && e.rpe === "facile" && next >= 18 && nextW) {
         // Suggere le PROCHAIN poids reellement possede (settings.kbWeights, ex. [8,12,16]) plutot
-        // qu'un "cran superieur" abstrait — l'utilisateur sait immediatement quelle kettlebell prendre.
-        const tiers = (getState().settings.kbWeights || []).slice().sort((a, b) => a - b);
-        const idx = tiers.indexOf(e.weight);
-        const nextW = idx >= 0 && idx < tiers.length - 1 ? tiers[idx + 1] : null;
-        st.reps = 8; // reset a une base raisonnable sur la nouvelle charge
-        if (nextW) st.weight = nextW; // sinon 8 reps a l'ANCIEN poids = regression au lieu de progression
-        changes.push({ name: e.name, note: nextW ? `passe au ${nextW} kg` : "passe au cran de kettlebell superieur" });
+        // qu'un "cran superieur" abstrait — l'utilisateur sait quelle kettlebell prendre.
+        st.reps = 8; // base raisonnable sur la NOUVELLE charge
+        st.weight = nextW;
+        changes.push({ name: e.name, note: `passe au ${nextW} kg` });
+      } else if (e.weight != null && e.rpe === "facile" && next >= 18) {
+        // Plus lourde kettlebell possedee : remettre les reps a 8 creait une dent de scie sans fin
+        // (8,10,12,14,16,8...) donc un gain NUL. On garde les reps et on progresse en densite.
+        changes.push({ name: e.name, from: prev, to: next, unit: "reps",
+          note: "charge max atteinte : ralentis la descente (3 s) ou reduis le repos de 15 s" });
       } else if (next !== prev) {
         changes.push({ name: e.name, from: prev, to: next, unit: "reps" });
+      } else if (e.rpe === "facile" && next >= 40) {
+        changes.push({ name: e.name, note: "plafond de reps atteint : passe a une variante plus dure, ajoute du lest ou ralentis le tempo" });
       }
     } else if (e.type === "isometric" || e.type === "interval") {
       const base = e.actualWork != null ? e.actualWork : (st.work || 30);
@@ -330,6 +473,9 @@ function progressEntry(exoState, entry) {
       next = clampN(next, 15, 120);
       st.work = next;
       if (next !== prev) changes.push({ name: e.name, from: prev, to: next, unit: "s" });
+      else if (e.rpe === "facile" && next >= 120) {
+        changes.push({ name: e.name, note: "plafond de 2 min atteint : passe a une variante plus dure (lest, appui reduit)" });
+      }
     }
     st.lastRpe = e.rpe;
     exoState[e.id] = st;
@@ -370,8 +516,9 @@ export function recomputeDerived() {
     }
     s.stats.discipline = Math.min(99, s.stats.discipline + 1);
   }
-  // titres debloques + bonus XP associe (deterministe)
-  s.titles = earnedTitleIds();
+  // Titres : CLIQUET. Une fois merite, un titre reste acquis (et son bonus XP avec lui) —
+  // perdre une serie de jours ne doit pas retirer un titre deja gagne.
+  s.titles = [...new Set([...s.titles, ...earnedTitleIds()])];
   s.xp += s.titles.reduce((a, id) => a + ((titleById(id) || {}).xp || 0), 0);
   saveState();
 }
@@ -390,17 +537,15 @@ function buildEvents(before, after) {
   return ev;
 }
 
+// Passe par le meme assainisseur que le chargement : bornes et nettoyage appliques A LA SOURCE
+// (une duree "1e400" saisie a la main donnait une XP infinie, donc un niveau qui ne convergeait pas)
 function normalizeEntry(session) {
-  return {
+  return sanitizeEntry({
     date: new Date().toISOString(),
     type: session.type || "express",
-    durationMin: session.durationMin || 0,
-    exercises: session.exercises.map(e => ({
-      id: e.id, name: e.name, primaryMuscle: e.primaryMuscle, sets: e.sets || 1,
-      type: e.type, actualReps: e.actualReps ?? null, actualWork: e.actualWork ?? null,
-      weight: e.weight ?? null, rpe: e.rpe ?? null
-    }))
-  };
+    durationMin: session.durationMin,
+    exercises: Array.isArray(session.exercises) ? session.exercises : []
+  });
 }
 
 /*
@@ -462,11 +607,15 @@ export function deleteSession(index) {
 // Normalise une entree run pour l'historique. exercises:[] OBLIGATOIRE :
 // le filtre de mergeDefaults et tous les iterateurs d'historique en dependent.
 function normalizeRunEntry(data) {
-  const distanceKm = Math.max(0.1, Number(data.distanceKm) || 0);
+  // Bornes a la source : une distance ou une duree absurde (saisie, saut GPS) ne doit jamais
+  // entrer dans l'historique, sinon elle contamine XP, charge et estimation de niveau.
+  const distanceKm = Math.max(0.1, Math.min(MAX.distanceKm, Number(data.distanceKm) || 0));
   // durationSec (saisie h:mm:ss, chrono GPS) : allure exacte a la seconde ; durationMin reste entier
-  const durationSec = Number(data.durationSec) > 0 ? Math.round(Number(data.durationSec)) : null;
-  const durationMin = Math.max(1, Math.round(durationSec ? durationSec / 60 : Number(data.durationMin) || 0));
+  const rawSec = Number(data.durationSec);
+  const durationSec = rawSec > 0 ? Math.min(MAX.durationMin * 60, Math.round(rawSec)) : null;
+  const durationMin = Math.max(1, Math.min(MAX.durationMin, Math.round(durationSec ? durationSec / 60 : Number(data.durationMin) || 0)));
   const exactMin = durationSec ? durationSec / 60 : durationMin;
+  const paceMinKm = Math.round((exactMin / distanceKm) * 100) / 100;
   return {
     date: data.date || new Date().toISOString(),
     type: "run",
@@ -476,7 +625,10 @@ function normalizeRunEntry(data) {
     exercises: [],
     run: {
       distanceKm: Math.round(distanceKm * 100) / 100,
-      paceMinKm: Math.round((exactMin / distanceKm) * 100) / 100,
+      paceMinKm,
+      // Allure impossible (saut GPS en tunnel, distance ou duree fausse) : l'entree est conservee
+      // mais ecartee des estimations de niveau, qui sinon generent des allures cibles negatives.
+      suspect: paceMinKm < 2.5 || paceMinKm > 15,
       durationSec,
       app: data.app ?? null,            // saisie manuelle : appli/outil d'origine (autre-appli, chrono...)
       avgHr: data.avgHr ?? null,
@@ -574,9 +726,16 @@ export function insertRuns(list) {
     if (data.stravaId != null && known.has(data.stravaId)) { skipped++; continue; }
     const dup = findLocalDuplicate(s.history, data);
     if (dup) {
+      // Distance ET duree viennent de Strava (GPS dedie, plus precis) : melanger la duree locale
+      // arrondie a la minute avec la distance Strava donnait une allure qui ne correspondait
+      // ni a la duree ni aux splits de l'entree.
+      const sec = Math.round(Number(data.durationSec) > 0 ? Number(data.durationSec) : (data.durationMin || dup.durationMin) * 60);
       dup.stravaId = data.stravaId;
       dup.run.distanceKm = Math.round(data.distanceKm * 100) / 100;
-      dup.run.paceMinKm = Math.round((dup.durationMin / data.distanceKm) * 100) / 100;
+      dup.run.durationSec = sec;
+      dup.durationMin = Math.max(1, Math.round(sec / 60));
+      dup.run.paceMinKm = Math.round((sec / 60 / data.distanceKm) * 100) / 100;
+      dup.run.suspect = dup.run.paceMinKm < 2.5 || dup.run.paceMinKm > 15;
       dup.run.avgHr = data.avgHr ?? dup.run.avgHr;
       dup.run.elevation = data.elevation ?? dup.run.elevation;
       merged++;
@@ -688,7 +847,12 @@ export function trainingLoad() {
     if (age <= 7 * 86400000) week += load;
   }
   const acute = week / 7, chronic = month / 28;
-  const ratio = chronic > 10 ? Math.round((acute / chronic) * 100) / 100 : null; // pas assez d'historique
+  // Le ratio n'a de sens que si la charge chronique couvre vraiment ~4 semaines. Avec 5 jours
+  // d'historique, chronic est divise par 28 quand meme : tout debutant recevait "STOP" des sa
+  // 3e seance, donc apprenait a ignorer l'alerte — exactement l'inverse du but.
+  const oldest = s.history.length ? new Date(s.history[s.history.length - 1].date).getTime() : now;
+  const spanDays = (now - oldest) / 86400000;
+  const ratio = (spanDays >= 21 && chronic > 10) ? Math.round((acute / chronic) * 100) / 100 : null;
   const level = ratio == null ? "info" : ratio > 1.5 ? "stop" : ratio > 1.3 ? "caution" : "ok";
   return { weekLoad: Math.round(week), acute: Math.round(acute), chronic: Math.round(chronic), ratio, level };
 }
