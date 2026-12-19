@@ -39,7 +39,7 @@ const DEFAULT_STATE = {
   exoState: {},         // progression par exo : id -> {reps, work, weight, prReps, prWork, prWeight, lastRpe}
   titles: [],           // titres debloques (ids)
   activeSession: null,  // seance en cours (mise en pause) : { session, index, savedAt }
-  settings: { sound: true, vibration: true, autoBackup: true, showImages: true, hiddenExo: {}, kettlebellOnly: false, kbWeights: [8, 12, 16] }, // chrono + backup + visuels + muscu (kettlebellOnly : ne generer que des exos kettlebell ; kbWeights : paliers de charge possedes)
+  settings: { sound: true, vibration: true, autoBackup: true, showImages: true, hiddenExo: {}, kettlebellOnly: false, kbWeights: [8, 12, 16], zones: [] }, // chrono + backup + visuels + muscu (kettlebellOnly : ne generer que des exos kettlebell ; kbWeights : paliers de charge possedes)
   stats: { force: 5, mobilite: 5, endurance: 5, core: 5, discipline: 5 },
   xp: 0,
   energy: 100,          // 0-100, recuperation simulee
@@ -158,6 +158,15 @@ function sanitizeEntry(h) {
         rpe: RPE_WORDS.includes(e.rpe) ? e.rpe : null
       }))
   };
+  if (["A", "B", "C"].includes(h.program)) entry.program = h.program;
+  if (h.pain && typeof h.pain === "object") {
+    const pain = {};
+    for (const z of ["epaule", "genou"]) {
+      const v = numOr(h.pain[z], 10);
+      if (v != null) pain[z] = v;
+    }
+    if (Object.keys(pain).length) entry.pain = pain;
+  }
   if (isRun) entry.run = sanitizeRun(h.run);
   return entry;
 }
@@ -206,6 +215,7 @@ function mergeDefaults(saved) {
   s.settings.kbWeights = Array.isArray(s.settings.kbWeights)
     ? s.settings.kbWeights.map(w => numOr(w, MAX.weight)).filter(w => w > 0).sort((a, b) => a - b)
     : DEFAULT_STATE.settings.kbWeights.slice();
+  s.settings.zones = strArray(s.settings.zones).filter(z => z === "epaule" || z === "genou");
   s.running = Object.assign({}, DEFAULT_STATE.running, saved.running && typeof saved.running === "object" ? saved.running : {});
   s.strava = Object.assign({}, DEFAULT_STATE.strava, saved.strava && typeof saved.strava === "object" ? saved.strava : {});
   s.activeSession = saved.activeSession && typeof saved.activeSession === "object" ? saved.activeSession : null;
@@ -461,6 +471,9 @@ function progressEntry(exoState, entry) {
         // (8,10,12,14,16,8...) donc un gain NUL. On garde les reps et on progresse en densite.
         changes.push({ name: e.name, from: prev, to: next, unit: "reps",
           note: "charge max atteinte : ralentis la descente (3 s) ou reduis le repos de 15 s" });
+      } else if (e.weight == null && e.rpe === "facile" && next >= 20 && getState().equipment.includes("gilet")) {
+        changes.push({ name: e.name, from: prev, to: next, unit: "reps",
+          note: "facile : essaie avec le gilet leste (seulement si aucune zone n'est douloureuse)" });
       } else if (next !== prev) {
         changes.push({ name: e.name, from: prev, to: next, unit: "reps" });
       } else if (e.rpe === "facile" && next >= 40) {
@@ -544,6 +557,8 @@ function normalizeEntry(session) {
     date: new Date().toISOString(),
     type: session.type || "express",
     durationMin: session.durationMin,
+    program: session.program,
+    pain: session.pain,
     exercises: Array.isArray(session.exercises) ? session.exercises : []
   });
 }

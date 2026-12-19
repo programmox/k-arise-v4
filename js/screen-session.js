@@ -1,8 +1,8 @@
 // K-Arise - quete express : config, apercu, lecteur chrono, bilan, fin
-import { getState, recoveryAdvice, recordSession, setActiveSession, getActiveSession, clearActiveSession, muscleDebt, interferenceForLegs } from "./store.js";
-import { loadExercises, buildSession, toPhaseSequence, videoUrl, exoImageUrl, MUSCLE_LABELS, EQUIPMENT_LABELS, GOAL_CHOICES, stretchesForMuscles } from "./engine.js";
+import { getState, recoveryAdvice, recordSession, setActiveSession, getActiveSession, clearActiveSession, muscleDebt, interferenceForLegs, setSetting } from "./store.js";
+import { loadExercises, buildSession, toPhaseSequence, videoUrl, exoImageUrl, MUSCLE_LABELS, EQUIPMENT_LABELS, GOAL_CHOICES, stretchesForMuscles, ZONES, buildProgramSession, programStatus } from "./engine.js";
 import { PhaseTimer, fmt } from "./timer.js";
-import { app, esc, toast, panel, go, navTo, setHeader, showSystemEvents, stepper, exoFigure, syncFigure } from "./ui.js";
+import { app, esc, toast, panel, go, navTo, setHeader, showSystemEvents, stepper, exoFigure, syncFigure, exoThumb, closeDemo } from "./ui.js";
 import { keepAwake, releaseAwake } from "./wakelock.js";
 
 // Incremente a chaque "Regenerer" : la generation est deterministe, sans ca le bouton
@@ -24,9 +24,31 @@ export function renderExpress() {
     return `<span class="chip ${pre ? "on" : ""}" data-t="${g}"><i class="ti ti-flame ic"></i>${esc(MUSCLE_LABELS[g] || g)}${lag ? ' <span class="orange">&#9888;</span>' : ""}</span>`;
   }).join("");
 
-  app().innerHTML = panel(`
-    <div class="center mb16"><div class="system-tag">QUETE EXPRESS</div><div class="title-box">CONFIG</div></div>
+  const zoneChips = Object.entries(ZONES).map(([k, label]) =>
+    `<span class="chip ${s.settings.zones.includes(k) ? "on" : ""}" data-z="${k}">${esc(label)}</span>`).join("");
+  const prog = programStatus(s.history);
+  const progButtons = ["A", "B", "C"].map(l =>
+    `<button class="btn ${l === prog.next ? "green-btn" : "ghost"}" data-prog="${l}">SEANCE ${l}</button>`).join("");
 
+  let autoProg = sessionStorage.getItem("karise_prog");
+  sessionStorage.removeItem("karise_prog");
+  const tab = prefill ? "free" : (autoProg ? "prog" : (sessionStorage.getItem("karise_extab") || "prog"));
+
+  app().innerHTML = panel(`
+    <div class="section-label"><i class="ti ti-shield"></i> ZONES A MENAGER</div>
+    <div class="chips" id="ex-zones">${zoneChips}</div>
+    <div class="hint faint">Exercices a risque retires, renforcement cible ajoute. Ne remplace pas un avis medical.</div>
+  `) + `
+  <div class="seg" role="tablist" aria-label="Type de seance">
+    <button type="button" role="tab" id="tab-prog" aria-controls="ex-tab-prog" aria-selected="${tab === "prog"}">PROGRAMME</button>
+    <button type="button" role="tab" id="tab-free" aria-controls="ex-tab-free" aria-selected="${tab === "free"}">SUR MESURE</button>
+  </div>
+  <div id="ex-tab-prog" role="tabpanel" aria-labelledby="tab-prog"${tab === "prog" ? "" : " hidden"}>${panel(`
+    <div class="section-label"><i class="ti ti-calendar"></i> RENFORCEMENT &middot; SEMAINE ${prog.week}/8</div>
+    <div class="hint mb12">3 seances par semaine, jamais deux jours de suite. Prochaine : ${prog.next}.${prog.week === 8 ? " Semaine allegee." : ""}</div>
+    <div class="btn-row" id="ex-prog">${progButtons}</div>
+  `)}</div>
+  <div id="ex-tab-free" role="tabpanel" aria-labelledby="tab-free"${tab === "free" ? "" : " hidden"}>` + panel(`
     <div class="section-label">JE TRAVAILLE</div>
     <div class="hint mb8">Les zones en &#9888; sont en retard cette semaine, le Systeme conseille de les prioriser.</div>
     <div class="chips" id="ex-targets">${targetChips}</div>
@@ -43,15 +65,43 @@ export function renderExpress() {
 
     <button class="btn green-btn mt24" id="ex-build"><i class="ti ti-bolt"></i> GENERER LA QUETE</button>
     <a class="btn ghost mt8" href="#libre"><i class="ti ti-pencil-plus"></i> J'AI DEJA FAIT UNE SEANCE (LOGGER)</a>
-  `) + `<div id="ex-result"></div>`;
+  `) + `</div><div id="ex-result"></div>`;
+
+  app().querySelectorAll(".seg [role=tab]").forEach(t =>
+    t.addEventListener("click", () => {
+      const key = t.id === "tab-prog" ? "prog" : "free";
+      sessionStorage.setItem("karise_extab", key);
+      app().querySelectorAll(".seg [role=tab]").forEach(x => x.setAttribute("aria-selected", String(x === t)));
+      document.getElementById("ex-tab-prog").hidden = key !== "prog";
+      document.getElementById("ex-tab-free").hidden = key !== "free";
+      document.getElementById("ex-result").innerHTML = "";
+    }));
 
   app().querySelectorAll("#ex-targets .chip").forEach(chip =>
     chip.addEventListener("click", () => chip.classList.toggle("on")));
 
+  app().querySelectorAll("#ex-zones .chip").forEach(chip =>
+    chip.addEventListener("click", () => {
+      chip.classList.toggle("on");
+      setSetting("zones", [...app().querySelectorAll("#ex-zones .chip.on")].map(c => c.dataset.z));
+      document.getElementById("ex-result").innerHTML = ""; // l'apercu ne respecte plus les zones
+    }));
+
+  app().querySelectorAll("#ex-prog button").forEach(b =>
+    b.addEventListener("click", async () => {
+      await loadExercises();
+      const session = buildProgramSession(b.dataset.prog, { equipment: s.equipment, profile: s.profile,
+        exoState: s.exoState, zones: s.settings.zones, history: s.history, kbWeights: s.settings.kbWeights });
+      window.__karise_session = session;
+      renderSessionPreview(session, recoveryAdvice(session.targets));
+      document.getElementById("ex-result").scrollIntoView({ behavior: "smooth" });
+    }));
+  if (autoProg) app().querySelector(`#ex-prog [data-prog="${autoProg}"]`)?.click();
+
   app().querySelectorAll("#ex-time button").forEach(b =>
     b.addEventListener("click", () => {
       app().querySelector("#ex-min").value = b.dataset.min;
-      app().querySelectorAll("#ex-time button").forEach(x => x.classList.add("ghost"));
+      app().querySelectorAll("#ex-time button").forEach(x => x.classList.toggle("ghost", x !== b));
     }));
 
   app().querySelector("#ex-build").addEventListener("click", async () => {
@@ -63,7 +113,7 @@ export function renderExpress() {
     btn.disabled = true; btn.innerHTML = '<i class="ti ti-loader-2"></i> GENERATION...';
     try {
       await loadExercises();
-      const session = buildSession({ targets, minutes, equipment: s.equipment, profile: s.profile, exoState: s.exoState, kettlebellOnly: s.settings.kettlebellOnly, variant: genVariant });
+      const session = buildSession({ targets, minutes, equipment: s.equipment, profile: s.profile, exoState: s.exoState, kettlebellOnly: s.settings.kettlebellOnly, variant: genVariant, zones: s.settings.zones, history: s.history });
       session.requestedMin = minutes;
       let advice = recoveryAdvice(targets);
       // interference course -> muscu : une course de qualite < 24h charge deja les jambes
@@ -80,7 +130,27 @@ export function renderExpress() {
   });
 }
 
-export function exerciseCard(block) {
+export function exerciseCard(block, n) {
+  const e = block.exo;
+  const gear = e.equipment && e.equipment.length
+    ? e.equipment.map(x => EQUIPMENT_LABELS[x]?.label || x).join(", ") : "Poids du corps";
+  const dose = String(block.doseText).replace(" x ", " \u00d7 ").replace(" @ ", " \u00b7 ");
+  return `<article class="quest">
+    ${exoThumb(e)}
+    <div class="quest-body">
+      <div class="quest-top">${n ? `<span class="quest-idx">${String(n).padStart(2, "0")}</span>` : "<span></span>"}<span class="quest-dose">${esc(dose)}</span></div>
+      <h4 class="quest-name">${esc(e.name)}</h4>
+      <div class="quest-meta">${esc(MUSCLE_LABELS[e.primaryMuscle] || e.primaryMuscle)} &middot; ${esc(gear)}${e.tempo ? " &middot; " + esc(e.tempo) : ""}</div>
+      <div class="quest-actions">
+        <button type="button" class="act" data-demo="${esc(e.id)}"><i class="ti ti-list-details"></i> Consignes</button>
+        <a class="act yt" href="${videoUrl(e)}" target="_blank" rel="noopener"><i class="ti ti-brand-youtube"></i> YouTube</a>
+      </div>
+    </div>
+  </article>`;
+}
+
+// Ancienne carte (grande image) : gardee pour reference, plus utilisee par l'apercu
+export function exerciseCardLegacy(block) {
   const e = block.exo;
   const cues = (e.cues || []).map(c => `<li>${esc(c)}</li>`).join("");
   return `
@@ -115,20 +185,20 @@ function adviceBanner(advice) {
 
 function renderSessionPreview(session, advice) {
   const html = panel(`
-    <div class="section-label"><i class="ti ti-list-check"></i> QUETE GENEREE &middot; ~${session.totalMin} MIN</div>
+    <div class="section-label"><i class="ti ti-list-check"></i> ${session.program ? "SEANCE " + session.program : "QUETE GENEREE"} &middot; ~${session.totalMin} MIN</div>
+    ${(session.strict || []).length ? `<div class="hint orange mb12"><i class="ti ti-alert-triangle"></i> Douleur recente au-dessus de 3/10 (${session.strict.map(z => esc(ZONES[z])).join(", ")}) : version allegee. Si cela dure ou augmente, consulte.</div>` : ""}
+    ${(session.skipped || []).length ? `<div class="hint orange mb12">Retire (materiel ou zone sensible) : ${session.skipped.map(esc).join(", ")}.</div>` : ""}
     ${adviceBanner(advice)}
     <div class="hint mb12">Cibles : ${session.targets.map(t => esc(MUSCLE_LABELS[t] || t)).join(", ")}. Echauffement inclus.</div>
     ${session.limited ? `<div class="hint orange mb12"><i class="ti ti-alert-triangle"></i> Seance plus courte que demandee (~${session.totalMin} min${session.requestedMin ? " sur " + session.requestedMin : ""}) : ton materiel et ces cibles n'offrent pas assez d'exercices. Coche d'autres zones, ajoute du materiel dans Profil &gt; Inventaire, ou enchaine un 2e tour.</div>` : ""}
-    ${session.warmup.length ? `<div class="section-label faint">ECHAUFFEMENT</div>${session.warmup.map(exerciseCard).join("")}` : ""}
+    ${session.warmup.length ? `<div class="section-label faint">ECHAUFFEMENT</div>${session.warmup.map((b, i) => exerciseCard(b, i + 1)).join("")}` : ""}
     <div class="section-label faint mt12">SEANCE</div>
-    ${session.main.map(exerciseCard).join("")}
+    ${session.main.map((b, i) => exerciseCard(b, i + 1 + session.warmup.length)).join("")}
     <button class="btn green-btn mt16" id="start-session"><i class="ti ti-player-play"></i> DEMARRER LA QUETE (CHRONO)</button>
-    <button class="btn ghost mt8" id="regen"><i class="ti ti-refresh"></i> Regenerer</button>
+    <button class="btn ghost mt8" id="regen"${session.program ? ' style="display:none"' : ""}><i class="ti ti-refresh"></i> Regenerer</button>
   `);
   document.getElementById("ex-result").innerHTML = html;
 
-  document.querySelectorAll("#ex-result .toggle-cues").forEach(btn =>
-    btn.addEventListener("click", () => btn.closest(".exo").querySelector(".exo-cues").classList.toggle("show")));
 
   document.getElementById("start-session").addEventListener("click", () => renderSessionPlayer(session));
   document.getElementById("regen").addEventListener("click", () => {
@@ -150,6 +220,7 @@ export function pauseActiveTimer() {
 }
 
 export function renderSessionPlayer(session, startIndex = 0) {
+  closeDemo();
   const phases = toPhaseSequence(session);
   if (!phases.length) { toast("Seance vide."); return; }
   startIndex = Math.max(0, Math.min(startIndex, phases.length - 1));
@@ -174,7 +245,8 @@ export function renderSessionPlayer(session, startIndex = 0) {
     <figure class="sp-figure"><img id="sp-figure" alt="" onerror="this.closest('.sp-figure').style.display='none'" />
       <button type="button" class="fig-toggle" data-fig-toggle=""><i class="ti ti-eye-off"></i> Cacher</button>
     </figure>
-    <div class="center" style="font-size:12px;margin-top:4px;color:var(--cyan-soft)" id="sp-sub"></div>
+    <div class="center" style="font-size:13px;margin-top:6px;color:var(--cyan-soft)" id="sp-sub"></div>
+    <div class="sp-links" id="sp-links"><a class="act yt" id="sp-yt" target="_blank" rel="noopener"><i class="ti ti-brand-youtube"></i> Voir sur YouTube</a></div>
     <div class="center faint" style="font-size:12px;margin-top:4px" id="sp-next"></div>
     <div id="sp-nextprev" class="sp-nextprev" style="display:none">
       <img id="sp-nextprev-img" alt="" onerror="this.style.display='none'" />
@@ -187,8 +259,10 @@ export function renderSessionPlayer(session, startIndex = 0) {
       <button class="btn" id="sp-toggle"><i class="ti ti-player-play"></i> ${startIndex > 0 ? "REPRENDRE" : "DEMARRER"}</button>
       <button class="btn ghost" id="sp-skip"><i class="ti ti-player-skip-forward"></i> PASSER</button>
     </div>
-    <button class="btn ghost mt8" id="sp-pause"><i class="ti ti-player-pause"></i> Mettre en pause &amp; quitter</button>
-    <button class="btn danger mt8" id="sp-quit"><i class="ti ti-x"></i> Abandonner</button>
+    <div class="btn-row mt8">
+      <button class="btn ghost small" id="sp-pause"><i class="ti ti-door-exit"></i> Pause et quitter</button>
+      <button class="btn danger small" id="sp-quit"><i class="ti ti-x"></i> Abandonner</button>
+    </div>
   `);
 
   const ringEl = document.getElementById("sp-ring");
@@ -232,6 +306,8 @@ export function renderSessionPlayer(session, startIndex = 0) {
         coachEl.innerHTML = (cues ? `<ul class="sp-cues">${cues}</ul>` : "") + safety;
       }
     }
+    const ytEl = document.getElementById("sp-links");
+    if (ytEl) { ytEl.style.visibility = isRest ? "hidden" : ""; document.getElementById("sp-yt").href = videoUrl(p.exo); }
     clockEl.classList.toggle("rest", isRest);
     ringEl.setAttribute("stroke", isRest ? "#9fe66a" : "#46d4ff");
     ringEl.style.filter = isRest ? "drop-shadow(0 0 6px #6fe04a)" : "drop-shadow(0 0 6px #46d4ff)";
@@ -342,6 +418,9 @@ export function renderBilan(session, realMin) {
     </div>`;
   }).join("");
 
+  const painRows = (session.zones || []).map(z =>
+    `<label class="field">Douleur ${esc(ZONES[z])} (0 a 10)</label>${stepper(`pain-${z}`, 0, 1)}`).join("");
+
   app().innerHTML = panel(`
     <div class="center mb16"><div class="system-tag">SYSTEM</div><div class="title-box">BILAN DE QUETE</div></div>
     <div class="hint mb12">Note ce que tu as vraiment fait. Le Systeme calibre la difficulte de ta prochaine seance avec (surcharge progressive).</div>
@@ -350,6 +429,7 @@ export function renderBilan(session, realMin) {
       <div style="flex:1"><div class="hint faint">Mesuree par le chrono. Prevu : ${session.totalMin} min. Corrige si besoin.</div></div>
     </div>
     ${rows}
+    ${painRows ? `<div class="exo">${painRows}<div class="hint faint mt8">Au-dessus de 3, la prochaine seance est allegee sur cette zone.</div></div>` : ""}
     <button class="btn green-btn mt16" id="bilan-save"><i class="ti ti-check"></i> VALIDER LE BILAN</button>
   `);
 
@@ -379,7 +459,10 @@ export function renderBilan(session, realMin) {
       id: b.exo.id, name: b.exo.name, primaryMuscle: b.exo.primaryMuscle, sets: b.sets, type: b.exo.type
     }));
     const durationMin = Math.max(1, Math.round(num("bilan-min", measuredMin)));
-    const result = recordSession({ type: "express", durationMin, exercises: warmEntries.concat(mainEntries) });
+    const pain = {};
+    (session.zones || []).forEach(z => { pain[z] = Math.max(0, Math.min(10, num(`pain-${z}`, 0))); });
+    const result = recordSession({ type: "express", durationMin, program: session.program, pain,
+      exercises: warmEntries.concat(mainEntries) });
     renderFinish(result, session.main.map(b => b.exo.primaryMuscle));
   });
 }
@@ -398,7 +481,7 @@ export function renderFinish(result, primaryMuscles) {
           : `<div class="hint">${esc(c.name)} : ${c.from} &rarr; <span class="green">${c.to}</span> ${esc(c.unit)}</div>`).join("")}`
     : "";
 
-  const stretches = stretchesForMuscles(primaryMuscles);
+  const stretches = stretchesForMuscles(primaryMuscles, getState().settings.zones);
   const stretchHtml = stretches.length ? panel(`
     <div class="section-label"><i class="ti ti-stretching"></i> ETIREMENTS ADAPTES A CETTE SEANCE (5 MIN)</div>
     <div class="hint mb8">Cible les muscles que tu viens vraiment de travailler. Muscles chauds = meilleur relachement.</div>

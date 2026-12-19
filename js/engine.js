@@ -13,8 +13,93 @@ export const EQUIPMENT_LABELS = {
   kettlebell: { label: "Kettlebell", icon: "ti-kettlebell" },
   elastique: { label: "Elastiques", icon: "ti-rotate" },
   poignees: { label: "Poignees / parallettes", icon: "ti-grip-horizontal" },
-  "barre-traction": { label: "Barre de traction", icon: "ti-minus" }
+  "barre-traction": { label: "Barre de traction", icon: "ti-minus" },
+  banc: { label: "Banc de musculation", icon: "ti-armchair" },
+  gilet: { label: "Gilet leste", icon: "ti-shirt" }
 };
+
+// ---------- Zones sensibles ----------
+export const ZONES = { epaule: "Epaule", genou: "Genou / jambes" };
+const REHAB = {
+  epaule: ["er-isometric", "scap-push-up", "band-external-rotation"],
+  genou: ["glute-bridge", "wall-sit", "terminal-knee-extension"]
+};
+
+// Zones dont la DERNIERE douleur notee depasse 3/10 (history : recent -> ancien)
+export function painStrict(history, zones) {
+  return (zones || []).filter(z => {
+    const last = (history || []).find(h => h && h.pain && h.pain[z] != null);
+    return !!last && last.pain[z] > 3;
+  });
+}
+
+export function isSafe(exo, zones, strict) {
+  return (zones || []).every(z => ((exo.stress && exo.stress[z]) || 0) < ((strict || []).includes(z) ? 1 : 2));
+}
+
+function rehabExos(zones, strict, equipment, perZone, variant) {
+  const out = [];
+  for (const z of zones) {
+    const list = (REHAB[z] || []).map(id => allExercises().find(e => e.id === id))
+      .filter(e => e && equipmentOk(e, equipment) && isSafe(e, zones, strict) && !out.includes(e));
+    for (let i = 0; i < Math.min(perZone, list.length); i++) out.push(list[(variant + i) % list.length]);
+  }
+  return out;
+}
+
+// ---------- Programme renforcement A / B / C (bloc de 8 semaines) ----------
+// ids : premier exo faisable et sans risque ; load : palier kettlebell (0 leger, 1 moyen, 2 lourd)
+const P = (ids, sets, load, fromWeek) => ({ ids, sets, load, fromWeek });
+export const PROGRAM = {
+  A: [P(["box-squat", "kb-goblet-squat", "split-squat"], 3, 1), P(["kb-rdl", "glute-bridge"], 3, 2),
+      P(["push-up"], 3), P(["kb-row", "band-row"], 3, 2), P(["calf-raise"], 2),
+      P(["er-isometric"], 4), P(["dead-bug"], 2)],
+  B: [P(["split-squat", "wall-sit"], 3), P(["hip-thrust", "glute-bridge"], 3, 2),
+      P(["kb-floor-press", "push-up"], 3, 0), P(["band-row", "kb-row"], 3, 1), P(["kb-curl"], 2, 0),
+      P(["side-plank", "dead-bug"], 2), P(["band-external-rotation", "er-isometric"], 3)],
+  C: [P(["step-up", "wall-sit"], 3), P(["kb-swing", "kb-rdl", "glute-bridge"], 4, 1),
+      P(["nordic-assisted"], 2, null, 5), P(["push-up"], 3), P(["kb-row", "band-row"], 3, 2),
+      P(["suitcase-carry"], 3, 2), P(["band-face-pull", "scap-push-up"], 2)]
+};
+
+const WEEK_MS = 7 * 86400000;
+export function programStatus(history, now = Date.now()) {
+  const done = (history || []).filter(h => h && PROGRAM[h.program]); // recent -> ancien
+  const next = done.length ? { A: "B", B: "C", C: "A" }[done[0].program] : "A";
+  const first = done.length ? new Date(done[done.length - 1].date).getTime() : now;
+  const total = Math.floor(Math.max(0, now - first) / WEEK_MS) + 1;
+  return { next, total, week: ((total - 1) % 8) + 1 };
+}
+
+export function buildProgramSession(letter, { equipment = [], profile, exoState = {}, zones = [], history = [], kbWeights = [], now = Date.now() } = {}) {
+  const bm = (profile && profile.benchmarks) || {};
+  const strict = painStrict(history, zones);
+  const { week, total } = programStatus(history, now);
+  const warmup = rehabExos(zones, strict, equipment, 2, 0).map(e => makeBlock(e, 2, bm, exoState));
+  const used = new Set(warmup.map(b => b.exo.id));
+  const main = [], skipped = [];
+  PROGRAM[letter].forEach((slot, i) => {
+    if (slot.fromWeek && total < slot.fromWeek) return;
+    const known = slot.ids.map(id => allExercises().find(e => e.id === id)).filter(Boolean);
+    const exo = known.find(e => equipmentOk(e, equipment) && isSafe(e, zones, strict) && !main.some(b => b.exo === e));
+    if (!exo) { skipped.push(known[0] ? known[0].name : slot.ids[0]); return; }
+    if (used.has(exo.id)) return; // deja fait a l'echauffement
+    let sets = slot.sets;
+    if (week >= 5 && week <= 7 && i < 2) sets++;
+    if (week === 8) sets = Math.ceil(sets / 2);
+    const b = makeBlock(exo, sets, bm, exoState);
+    if (b.weighted && b.weight == null && slot.load != null && kbWeights.length) {
+      const tiers = kbWeights.slice().sort((a, c) => a - c);
+      b.weight = tiers[Math.round(slot.load / 2 * (tiers.length - 1))];
+      b.doseText = doseText(exo, sets, b.reps, b.work, b.weight);
+    }
+    main.push(b);
+  });
+  const totalSec = warmup.concat(main).reduce((t, b) => t + blockSeconds(b.exo, b.reps, b.work) * b.sets, 0);
+  const targets = [...new Set(main.map(b => b.exo.primaryMuscle))];
+  return { program: letter, week, zones: zones.slice(), strict, skipped, warmup, main, targets,
+           totalMin: Math.round(totalSec / 60), limited: false };
+}
 
 export const GOAL_CHOICES = [
   "dos", "lombaires", "abdos", "obliques", "mobilite-genou",
@@ -152,8 +237,9 @@ function makeBlock(exo, sets, bm, exoState) {
  sans lui le bouton renvoyait exactement la meme seance et semblait casse.
  Retour : { warmup:[block], main:[block], totalMin, targets, limited }
 */
-export function buildSession({ targets, minutes, equipment, profile, exoState, kettlebellOnly, variant = 0 }) {
-  const ex = allExercises();
+export function buildSession({ targets, minutes, equipment, profile, exoState, kettlebellOnly, variant = 0, zones = [], history = [] }) {
+  const strict = painStrict(history, zones);
+  const ex = allExercises().filter(e => isSafe(e, zones, strict));
   const bm = (profile && profile.benchmarks) || {};
   const xs = exoState || {};
   const maxLevel = profile ? effectiveMaxLevel(profile) : 2;
@@ -166,9 +252,10 @@ export function buildSession({ targets, minutes, equipment, profile, exoState, k
      ["glute-bridge", "bird-dog", "dead-bug", "band-pull-apart"].includes(e.id))
   );
   warmCandidates.sort((a, b) => (matchesTargets(b, targets) - matchesTargets(a, targets)));
-  const warmup = warmCandidates.length
-    ? [makeBlock(warmCandidates[variant % warmCandidates.length], 1, bm, xs)]
-    : [];
+  const rehab = rehabExos(zones, strict, equipment, 1, variant);
+  const general = warmCandidates.filter(e => !rehab.includes(e));
+  const warmup = (general.length ? rehab.concat(general[variant % general.length]) : rehab)
+    .map(e => makeBlock(e, 1, bm, xs));
 
   let used = warmup.reduce((t, w) => t + blockSeconds(w.exo, w.reps, w.work) * w.sets, 0);
 
@@ -251,22 +338,23 @@ export function buildSession({ targets, minutes, equipment, profile, exoState, k
   const totalSec = warmup.concat(main).reduce((t, b) => t + blockSeconds(b.exo, b.reps, b.work) * b.sets, 0);
   const totalMin = Math.round(totalSec / 60);
   // limited : materiel/cible trop etroits pour remplir le temps demande — l'ecran l'explique
-  return { warmup, main, targets, totalMin, limited: totalMin < minutes * 0.8 };
+  return { warmup, main, targets, totalMin, limited: totalMin < minutes * 0.8, zones: zones.slice(), strict };
 }
 
 // Reconstruit une seance a partir d'exercices deja realises (refaire la meme seance),
 // en appliquant la difficulte courante (exoState). entries = [{ id, sets }]
-export function rebuildSession(entries, profile, exoState) {
+export function rebuildSession(entries, profile, exoState, zones = [], history = []) {
+  const strict = painStrict(history, zones);
   const bm = (profile && profile.benchmarks) || {};
   const xs = exoState || {};
   const main = [];
   for (const en of entries) {
     const exo = allExercises().find(e => e.id === en.id);
-    if (exo) main.push(makeBlock(exo, en.sets || 3, bm, xs));
+    if (exo && isSafe(exo, zones, strict)) main.push(makeBlock(exo, en.sets || 3, bm, xs));
   }
   const totalSec = main.reduce((t, b) => t + blockSeconds(b.exo, b.reps, b.work) * b.sets, 0);
   const targets = [...new Set(main.map(b => b.exo.primaryMuscle))];
-  return { warmup: [], main, targets, totalMin: Math.round(totalSec / 60) };
+  return { warmup: [], main, targets, totalMin: Math.round(totalSec / 60), zones: zones.slice(), strict };
 }
 
 // ---------- Etirements post-seance (adaptes aux muscles REELLEMENT travailles) ----------
@@ -291,10 +379,11 @@ export const MUSCU_STRETCHES = {
 
 // primaryMuscles = liste des muscles principaux VRAIMENT travailles (echauffement exclu, c'est
 // le corps de seance qui determine la fatigue reelle). Deduplique, retourne max 5 etirements.
-export function stretchesForMuscles(primaryMuscles) {
+export function stretchesForMuscles(primaryMuscles, zones = []) {
   const seen = new Set();
   const out = [];
   for (const m of [...new Set(primaryMuscles || [])]) {
+    if (m === "epaules" && zones.includes("epaule")) continue; // bras croise : tire sur la coiffe
     const st = MUSCU_STRETCHES[m];
     if (st && !seen.has(st.name)) { seen.add(st.name); out.push(st); }
   }

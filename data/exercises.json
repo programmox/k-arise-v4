@@ -3,7 +3,7 @@
     "version": 1,
     "note": "Base d'exercices K-Arise. Chaque exo porte ses metadonnees pour le moteur de seance. videoQuery construit un lien de recherche YouTube robuste (jamais de lien mort). THENX priorise pour le poids du corps.",
     "muscleGroups": ["abdos", "obliques", "dos", "lombaires", "epaules", "pectoraux", "bras", "jambes", "fessiers", "mollets", "mobilite-genou", "mobilite-hanche", "cardio"],
-    "equipmentKeys": ["kettlebell", "elastique", "poignees", "barre-traction"]
+    "equipmentKeys": ["kettlebell", "elastique", "poignees", "barre-traction", "banc", "gilet"]
   },
   "exercises": [
     {
@@ -49,6 +49,7 @@
     },
     {
       "id": "plank",
+      "stress": {"epaule":1},
       "name": "Gainage planche",
       "category": "core",
       "muscles": ["abdos", "core", "epaules"],
@@ -69,6 +70,7 @@
     },
     {
       "id": "side-plank",
+      "stress": {"epaule":1},
       "name": "Gainage lateral",
       "category": "core",
       "muscles": ["obliques", "core"],
@@ -89,6 +91,7 @@
     },
     {
       "id": "hanging-knee-raise",
+      "stress": {"epaule":2},
       "name": "Releve de genoux suspendu",
       "category": "core",
       "muscles": ["abdos", "obliques"],
@@ -110,6 +113,7 @@
     },
     {
       "id": "kb-russian-twist",
+      "stress": {"epaule":1},
       "name": "Russian Twist Kettlebell",
       "category": "core",
       "muscles": ["obliques", "abdos"],
@@ -131,6 +135,7 @@
     },
     {
       "id": "ab-wheel",
+      "stress": {"epaule":2},
       "name": "Rollout (abdos)",
       "category": "core",
       "muscles": ["abdos", "core", "lombaires"],
@@ -152,6 +157,7 @@
     },
     {
       "id": "pull-up",
+      "stress": {"epaule":2},
       "name": "Traction (pull-up)",
       "category": "dos",
       "muscles": ["dos", "bras", "epaules"],
@@ -173,6 +179,7 @@
     },
     {
       "id": "band-assisted-pullup",
+      "stress": {"epaule":2},
       "name": "Traction assistee elastique",
       "category": "dos",
       "muscles": ["dos", "bras"],
@@ -257,6 +264,7 @@
     },
     {
       "id": "superman",
+      "stress": {"epaule":1},
       "name": "Superman (extension lombaire)",
       "category": "dos",
       "muscles": ["lombaires", "dos", "fessiers"],
@@ -382,6 +390,7 @@
     },
     {
       "id": "step-up",
+      "stress": {"genou":1},
       "name": "Montee sur step",
       "category": "jambes",
       "muscles": ["jambes", "fessiers", "mobilite-genou"],
@@ -424,6 +433,7 @@
     },
     {
       "id": "push-up",
+      "stress": {"epaule":1},
       "name": "Pompes",
       "category": "pectoraux",
       "muscles": ["pectoraux", "bras", "epaules", "core"],
@@ -445,6 +455,7 @@
     },
     {
       "id": "pike-push-up",
+      "stress": {"epaule":2},
       "name": "Pompes piquees (epaules)",
       "category": "epaules",
       "muscles": ["epaules", "bras"],
@@ -466,6 +477,7 @@
     },
     {
       "id": "kb-goblet-squat",
+      "stress": {"genou":1},
       "name": "Goblet Squat Kettlebell",
       "category": "jambes",
       "muscles": ["jambes", "fessiers", "core"],
@@ -487,6 +499,7 @@
     },
     {
       "id": "kb-swing",
+      "stress": {"epaule":1},
       "name": "Kettlebell Swing",
       "category": "cardio",
       "muscles": ["fessiers", "lombaires", "dos", "cardio"],
@@ -529,6 +542,7 @@
     },
     {
       "id": "couch-stretch",
+      "stress": {"genou":1},
       "name": "Etirement quadriceps (couch stretch)",
       "category": "mobilite",
       "muscles": ["mobilite-hanche", "mobilite-genou", "jambes"],
@@ -549,6 +563,7 @@
     },
     {
       "id": "mountain-climber",
+      "stress": {"epaule":1,"genou":1},
       "name": "Mountain Climbers",
       "category": "cardio",
       "muscles": ["core", "abdos", "cardio"],
@@ -569,6 +584,7 @@
     },
     {
       "id": "kb-overhead-press",
+      "stress": {"epaule":2},
       "name": "Developpe militaire Kettlebell",
       "category": "epaules",
       "muscles": ["epaules", "bras", "core"],
@@ -590,6 +606,7 @@
     },
     {
       "id": "kb-floor-press",
+      "stress": {"epaule":1},
       "name": "Developpe couche au sol Kettlebell",
       "category": "pectoraux",
       "muscles": ["pectoraux", "bras", "epaules"],
@@ -611,6 +628,7 @@
     },
     {
       "id": "kb-halo",
+      "stress": {"epaule":2},
       "name": "Halo Kettlebell",
       "category": "core",
       "muscles": ["obliques", "epaules", "core"],
@@ -632,6 +650,7 @@
     },
     {
       "id": "kb-lunge",
+      "stress": {"genou":2},
       "name": "Fente arriere Kettlebell",
       "category": "jambes",
       "muscles": ["jambes", "fessiers", "core"],
@@ -691,6 +710,17 @@
         "Descente lente et controlee jusqu'a bras tendu."
       ],
       "safety": "Ne balance pas le dos pour tricher la fin du mouvement. Change de bras a chaque serie."
-    }
+    },
+    {"id":"er-isometric","name":"Rotation externe isometrique","category":"epaules","muscles":["epaules"],"primaryMuscle":"epaules","equipment":[],"type":"isometric","level":1,"efficacy":6,"defaultWork":30,"rest":20,"videoQuery":"Rotation externe isometrique technique","cues":["Coude a 90 degres colle au corps, dos du poignet contre un mur.","Pousse vers l'exterieur sans bouger, effort modere.","Respire, change de cote a chaque serie."],"safety":"Douleur au-dela de 3/10 : pousse moins fort."},
+    {"id":"band-external-rotation","name":"Rotation externe elastique","category":"epaules","muscles":["epaules"],"primaryMuscle":"epaules","equipment":["elastique"],"type":"reps","level":1,"efficacy":6,"defaultReps":15,"rest":30,"videoQuery":"Rotation externe elastique technique","cues":["Coude a 90 degres colle au corps (serviette sous l'aisselle).","Ouvre l'avant-bras vers l'exterieur.","Retour lent en 3 secondes."],"safety":"Elastique leger. Le coude ne decolle pas."},
+    {"id":"scap-push-up","name":"Pompes scapulaires","category":"epaules","muscles":["epaules"],"primaryMuscle":"epaules","equipment":[],"type":"reps","level":1,"efficacy":6,"defaultReps":10,"rest":30,"videoQuery":"Pompes scapulaires technique","cues":["En appui sur les mains (ou contre un mur), bras tendus.","Rapproche puis ecarte les omoplates, coudes verrouilles.","Petit mouvement, controle."],"safety":"Commence contre un mur si l'appui au sol gene."},
+    {"id":"box-squat","name":"Squat jusqu'au banc","category":"jambes","muscles":["jambes"],"primaryMuscle":"jambes","equipment":["kettlebell","banc"],"type":"reps","level":1,"efficacy":8,"defaultReps":10,"rest":75,"videoQuery":"Squat jusqu'au banc technique","cues":["Kettlebell contre la poitrine, pieds largeur d'epaules.","Descends lentement jusqu'a effleurer le banc.","Pousse dans le sol, genoux dans l'axe des pieds."],"safety":"Banc stable. Reduis l'amplitude si le genou gene.","stress":{"genou":1}},
+    {"id":"kb-rdl","name":"Souleve de terre roumain Kettlebell","category":"fessiers","muscles":["fessiers"],"primaryMuscle":"fessiers","equipment":["kettlebell"],"type":"reps","level":1,"efficacy":8,"defaultReps":12,"rest":75,"videoQuery":"Souleve de terre roumain Kettlebell technique","cues":["Genoux legerement flechis, recule les hanches.","Dos plat, kettlebell pres des jambes.","Remonte en serrant les fessiers."],"safety":"Arrete la descente des que le bas du dos s'arrondit."},
+    {"id":"split-squat","name":"Fente statique avec appui","category":"jambes","muscles":["jambes"],"primaryMuscle":"jambes","equipment":[],"type":"reps","level":1,"efficacy":8,"defaultReps":10,"rest":60,"videoQuery":"Fente statique avec appui technique","cues":["Une main sur un appui, pieds decales, ils ne bougent pas.","Descends droit, genou avant dans l'axe du pied.","Fais les reps d'une jambe puis de l'autre."],"safety":"Amplitude courte au debut, augmente si le genou reste calme.","stress":{"genou":1}},
+    {"id":"hip-thrust","name":"Hip thrust sur banc","category":"fessiers","muscles":["fessiers"],"primaryMuscle":"fessiers","equipment":["kettlebell","banc"],"type":"reps","level":1,"efficacy":8,"defaultReps":12,"rest":60,"videoQuery":"Hip thrust sur banc technique","cues":["Haut du dos sur le bord du banc, kettlebell sur le bassin.","Monte les hanches jusqu'a l'alignement genoux-epaules.","Une seconde en haut."],"safety":"Banc cale contre un mur."},
+    {"id":"nordic-assisted","name":"Nordic ischios assiste","category":"jambes","muscles":["jambes"],"primaryMuscle":"jambes","equipment":["banc"],"type":"reps","level":1,"efficacy":6,"defaultReps":5,"rest":90,"videoQuery":"Nordic ischios assiste technique","cues":["Chevilles bloquees sur le banc, genoux sur un coussin.","Descends lentement, corps gaine.","Aide-toi des mains pour remonter."],"safety":"Tres exigeant : descends seulement aussi loin que tu controles.","stress":{"genou":1,"epaule":1}},
+    {"id":"calf-raise","name":"Mollets debout","category":"mollets","muscles":["mollets"],"primaryMuscle":"mollets","equipment":[],"type":"reps","level":1,"efficacy":6,"defaultReps":15,"rest":40,"videoQuery":"Mollets debout technique","cues":["Debout, une main sur un appui.","Monte sur la pointe des pieds, marque l'arret.","Descends en 2 secondes."],"safety":"Passe sur une jambe quand 20 reps sont faciles."},
+    {"id":"suitcase-carry","name":"Porte valise Kettlebell","category":"obliques","muscles":["obliques"],"primaryMuscle":"obliques","equipment":["kettlebell"],"type":"interval","level":1,"efficacy":6,"defaultWork":30,"rest":45,"videoQuery":"Porte valise Kettlebell technique","cues":["Une kettlebell d'un seul cote, buste droit.","Marche lentement sans pencher.","Change de main a chaque serie."],"safety":"Pose la charge si l'epaule tire."},
+    {"id":"terminal-knee-extension","name":"Extension terminale du genou","category":"mobilite-genou","muscles":["mobilite-genou"],"primaryMuscle":"mobilite-genou","equipment":["elastique"],"type":"reps","level":1,"efficacy":6,"defaultReps":15,"rest":30,"videoQuery":"Extension terminale du genou technique","cues":["Elastique derriere le genou, attache devant toi a un point fixe.","Tends la jambe en contractant la cuisse.","Retour lent."],"safety":"Elastique leger a moyen."}
   ]
 }

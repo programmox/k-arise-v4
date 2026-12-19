@@ -5,7 +5,7 @@ import {
   getActiveSession, clearActiveSession,
   exportSave, backupReminderDue, currentEnergy
 } from "./store.js";
-import { MUSCLE_LABELS } from "./engine.js";
+import { MUSCLE_LABELS, programStatus, ZONES } from "./engine.js";
 import { app, esc, toast, panel, go } from "./ui.js";
 import { renderSessionPlayer } from "./screen-session.js";
 import { renderSessionEdit } from "./screen-suivi.js";
@@ -19,6 +19,7 @@ export function renderStatus() {
   const title = activeTitle();
   const streak = currentStreak();
   const active = getActiveSession();
+  const prog = programStatus(s.history);
   const backupBanner = backupReminderDue() ? panel(`
       <div class="section-label" style="color:var(--orange)"><i class="ti ti-alert-triangle"></i> SAUVEGARDE CONSEILLEE</div>
       <div class="hint mb12">Tes donnees vivent uniquement sur cet appareil. Pas d'export depuis plus de 7 jours : exporte une copie pour ne rien perdre.</div>
@@ -59,7 +60,6 @@ export function renderStatus() {
 
   app().innerHTML = backupBanner + resumeBanner +
     panel(`
-      <div class="center mb16"><div class="title-box">STATUS</div></div>
       <div class="row gap12 mb16">
         <div class="badge-rank">${pr.rank}</div>
         <div style="flex:1">
@@ -79,11 +79,16 @@ export function renderStatus() {
       ${debtHtml}
     `) +
     panel(`
+      <div class="section-label"><i class="ti ti-calendar"></i> PROGRAMME &middot; SEMAINE ${prog.week}/8</div>
+      <div class="quest-name mb8" style="font-size:18px">Seance ${prog.next}</div>
+      <div class="hint mb12">Renforcement corps entier${s.settings.zones.length ? " &middot; zones menagees : " + s.settings.zones.map(z => esc(ZONES[z])).join(", ") : ""}.</div>
+      <button class="btn green-btn" id="st-prog"><i class="ti ti-player-play"></i> LANCER LA SEANCE ${prog.next}</button>
+    `) +
+    panel(`
       <div class="section-label"><i class="ti ti-target"></i> MISSION DU JOUR</div>
       <div class="white mb8" style="font-size:14px">${mission.targets.map(t => esc(MUSCLE_LABELS[t] || t)).join(" + ")} &middot; ${mission.minutes} min</div>
       <div class="hint mb12">${esc(mission.reason)}</div>
-      <button class="btn green-btn" id="st-mission"><i class="ti ti-bolt"></i> LANCER LA MISSION</button>
-      <a class="btn ghost mt8" href="#express"><i class="ti ti-adjustments"></i> Personnaliser une quete</a>
+      <button class="btn" id="st-mission"><i class="ti ti-bolt"></i> LANCER LA MISSION</button>
     `) +
     panel(`
       <div class="section-label"><i class="ti ti-history"></i> DERNIERES QUETES</div>
@@ -92,6 +97,11 @@ export function renderStatus() {
 
   document.getElementById("st-mission").addEventListener("click", () => {
     sessionStorage.setItem("karise_prefill", JSON.stringify(mission.targets));
+    go("#express");
+  });
+
+  document.getElementById("st-prog").addEventListener("click", () => {
+    sessionStorage.setItem("karise_prog", prog.next);
     go("#express");
   });
 

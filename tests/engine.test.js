@@ -9,7 +9,7 @@ globalThis.fetch = async () => ({
   json: async () => JSON.parse(await readFile(new URL("../data/exercises.json", import.meta.url), "utf8"))
 });
 
-const { loadExercises, buildSession, allExercises } = await import("../js/engine.js");
+const { loadExercises, buildSession, allExercises, buildProgramSession, programStatus, painStrict, isSafe, PROGRAM, stretchesForMuscles } = await import("../js/engine.js");
 await loadExercises();
 
 const profile = { experience: "intermediaire", benchmarks: { pushups: 25, pullups: 5 } };
@@ -58,4 +58,55 @@ test("catalogue : toutes les entrees ont les champs dont depend le moteur", () =
     assert.ok(typeof e.primaryMuscle === "string", `primaryMuscle manquant sur ${e.id}`);
     assert.ok(["reps", "isometric", "interval", "mobility"].includes(e.type), `type invalide sur ${e.id}`);
   });
+});
+
+const gear = ["kettlebell", "elastique", "poignees", "barre-traction", "banc", "gilet"];
+const zones = ["epaule", "genou"];
+const all = s => s.warmup.concat(s.main);
+
+test("zones sensibles : aucun exo a risque, generateur et programme", () => {
+  const sessions = [build({ targets: ["epaules", "dos", "jambes", "abdos"], equipment: gear, zones, minutes: 45 })]
+    .concat(["A", "B", "C"].map(l => buildProgramSession(l, { equipment: gear, profile, zones })));
+  for (const s of sessions) {
+    assert.ok(s.main.length > 0);
+    all(s).forEach(b => assert.ok(isSafe(b.exo, zones, []), b.exo.id));
+    assert.ok(s.warmup.some(b => b.exo.id === "er-isometric" || b.exo.id === "scap-push-up" || b.exo.id === "band-external-rotation"));
+  }
+});
+
+test("douleur > 3 : filtre durci, puis relache quand elle redescend", () => {
+  assert.deepEqual(painStrict([{ pain: { epaule: 5 } }], zones), ["epaule"]);
+  assert.deepEqual(painStrict([{ pain: { epaule: 2 } }, { pain: { epaule: 5 } }], zones), []);
+  const s = buildProgramSession("A", { equipment: gear, profile, zones, history: [{ pain: { epaule: 5 } }] });
+  assert.ok(!all(s).some(b => b.exo.id === "push-up"));
+  assert.ok(s.skipped.length > 0);
+});
+
+test("programme : ids connus, aucun doublon, fonctionne sans materiel", () => {
+  const ids = new Set(allExercises().map(e => e.id));
+  Object.values(PROGRAM).flat().forEach(slot => slot.ids.forEach(id => assert.ok(ids.has(id), id)));
+  for (const l of ["A", "B", "C"]) {
+    const s = buildProgramSession(l, { equipment: [], profile, zones });
+    assert.ok(s.main.length > 0);
+    all(s).forEach(b => assert.equal((b.exo.equipment || []).length, 0, b.exo.id));
+    const seen = all(s).map(b => b.exo.id);
+    assert.equal(new Set(seen).size, seen.length);
+  }
+});
+
+test("programme : rotation, semaines, charges par palier", () => {
+  const now = Date.parse("2027-02-01T10:00:00Z");
+  const at = (w, program) => ({ program, date: new Date(now - w * 7 * 86400000).toISOString() });
+  assert.equal(programStatus([], now).next, "A");
+  assert.equal(programStatus([at(0, "C"), at(4, "A")], now).next, "A");
+  assert.equal(programStatus([at(0, "A"), at(4, "A")], now).week, 5);
+  const c = buildProgramSession("C", { equipment: gear, profile, now, kbWeights: [8, 12, 20] });
+  assert.ok(!c.main.some(b => b.exo.id === "nordic-assisted"));
+  assert.equal(c.main.find(b => b.exo.id === "kb-row").weight, 20);
+  assert.equal(c.main.find(b => b.exo.id === "kb-swing").weight, 12);
+});
+
+test("etirement epaule retire quand l'epaule est sensible", () => {
+  assert.equal(stretchesForMuscles(["epaules"], ["epaule"]).length, 0);
+  assert.equal(stretchesForMuscles(["epaules"]).length, 1);
 });

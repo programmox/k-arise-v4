@@ -313,7 +313,7 @@ export function renderSessionEdit(index) {
 
   document.getElementById("ed-redo").addEventListener("click", async () => {
     await loadExercises();
-    const session = rebuildSession(entry.exercises.map(e => ({ id: e.id, sets: e.sets })), s.profile, s.exoState);
+    const session = rebuildSession(entry.exercises.map(e => ({ id: e.id, sets: e.sets })), s.profile, s.exoState, s.settings.zones, s.history);
     if (!session.main.length) { toast("Impossible de reconstruire cette seance."); return; }
     renderSessionPlayer(session);
   });

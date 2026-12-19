@@ -1,5 +1,6 @@
 // K-Arise - primitives d'UI partagees (helpers de rendu communs a tous les ecrans)
 import { setSaveErrorHandler, getSettings, setSetting } from "./store.js";
+import { allExercises, exoImageUrl, videoUrl } from "./engine.js";
 
 export const app = () => document.getElementById("app");
 export const esc = s => (s == null ? "" : String(s)).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -171,3 +172,72 @@ export function showSystemEvents(events, onDone) {
   }
   render();
 }
+
+// ---- Vignette de demo (carte d'exercice) ----
+// Animation 2 images en petit format ; un toucher ouvre la fiche demo (grande animation,
+// lien YouTube, consignes). Sans animation : icone, la fiche renvoie vers la video.
+export function exoThumb(exo) {
+  const hidden = isFigHidden(exo.id);
+  return `<button type="button" class="thumb${hidden ? " img-off" : ""}" data-demo="${esc(exo.id)}" data-thumb="${esc(exo.id)}" aria-label="Voir la demo : ${esc(exo.name)}">
+    <img loading="lazy" alt="" src="${exoImageUrl(exo)}" onerror="this.closest('.thumb').classList.add('no-demo');this.remove()" />
+    <i class="ti ti-player-play thumb-ic" aria-hidden="true"></i>
+  </button>`;
+}
+
+function thumbToggleLabel(hidden) {
+  return `<i class="ti ${hidden ? "ti-eye" : "ti-eye-off"}"></i> ${hidden ? "Montrer l'animation dans la liste" : "Masquer l'animation dans la liste"}`;
+}
+
+let demoReturnFocus = null;
+export function closeDemo() {
+  const el = document.querySelector(".demo-sheet");
+  if (!el) return;
+  el.remove();
+  document.body.style.overflow = "";
+  if (demoReturnFocus && document.contains(demoReturnFocus)) demoReturnFocus.focus();
+  demoReturnFocus = null;
+}
+
+export function openDemo(id) {
+  const exo = allExercises().find(e => e.id === id);
+  if (!exo) return;
+  closeDemo();
+  demoReturnFocus = document.activeElement;
+  const cues = (exo.cues || []).map(c => `<li>${esc(c)}</li>`).join("");
+  const el = document.createElement("div");
+  el.className = "demo-sheet";
+  el.innerHTML = `<div class="demo-card" role="dialog" aria-modal="true" aria-labelledby="demo-title">
+    <div class="demo-head"><span class="system-tag">DEMO</span>
+      <button type="button" class="tb-btn" data-demo-close aria-label="Fermer"><i class="ti ti-x"></i></button></div>
+    <h3 id="demo-title" class="demo-title">${esc(exo.name)}</h3>
+    <div class="demo-media">
+      <img alt="Demonstration : ${esc(exo.name)}" src="${exoImageUrl(exo)}" onerror="this.parentNode.classList.add('no-demo');this.remove()" />
+      <div class="demo-empty"><i class="ti ti-movie-off"></i>Pas d'animation pour cet exercice. La video montre le geste.</div>
+    </div>
+    <a class="btn yt-btn" href="${videoUrl(exo)}" target="_blank" rel="noopener"><i class="ti ti-brand-youtube"></i> VOIR LA VIDEO SUR YOUTUBE</a>
+    ${cues ? `<div class="section-label mt16">EXECUTION</div><ul class="demo-cues">${cues}</ul>` : ""}
+    ${exo.safety ? `<div class="safety-box mt8"><i class="ti ti-shield"></i> ${esc(exo.safety)}</div>` : ""}
+    <button type="button" class="fig-toggle mt12" data-thumb-toggle="${esc(id)}">${thumbToggleLabel(isFigHidden(id))}</button>
+  </div>`;
+  document.body.appendChild(el);
+  document.body.style.overflow = "hidden";
+  el.querySelector("[data-demo-close]").focus();
+}
+
+document.addEventListener("click", e => {
+  const sheet = document.querySelector(".demo-sheet");
+  if (sheet && (e.target === sheet || e.target.closest("[data-demo-close]"))) { closeDemo(); return; }
+  const tg = e.target.closest("[data-thumb-toggle]");
+  if (tg) {
+    const key = tg.dataset.thumbToggle;
+    const map = Object.assign({}, getSettings().hiddenExo);
+    if (map[key]) delete map[key]; else map[key] = true;
+    setSetting("hiddenExo", map);
+    document.querySelectorAll(`[data-thumb="${CSS.escape(key)}"]`).forEach(t => t.classList.toggle("img-off", !!map[key]));
+    tg.innerHTML = thumbToggleLabel(!!map[key]);
+    return;
+  }
+  const d = e.target.closest("[data-demo]");
+  if (d) openDemo(d.dataset.demo);
+});
+document.addEventListener("keydown", e => { if (e.key === "Escape") closeDemo(); });

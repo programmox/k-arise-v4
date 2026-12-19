@@ -336,3 +336,105 @@ figure.img-off .fig-toggle { color: var(--accent); border-color: var(--accent-bo
   border: 1px solid rgba(143, 224, 122, 0.55); border-radius: 6px; padding: 12px 14px;
   background: rgba(143, 224, 122, 0.06);
 }
+
+
+/* ============================================================
+   V4 — passe UI (12/2026)
+   Corps en sans systeme (lisible), mono reserve aux chiffres.
+   Signature : vignette de demo encadree HUD + trame de balayage.
+   ============================================================ */
+:root { --sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif; }
+html, body { font-family: var(--sans); }
+.hint { font-size: 12px; }
+input[type=number], .stepper input, .quest-dose, .bar-label, .timer-sub { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+.btn.small { padding: 10px 8px; font-size: 11px; letter-spacing: 1px; }
+.btn:not(.ghost):not(.green-btn):not(.danger):not(.yt-btn) { color: var(--accent); }
+.btn:focus-visible, .chip:focus-visible, .act:focus-visible, .thumb:focus-visible, .seg button:focus-visible, .tb-btn:focus-visible {
+  outline: 2px solid var(--accent); outline-offset: 2px;
+}
+
+/* ---------- Carte de quete ---------- */
+.quest {
+  display: grid; grid-template-columns: 76px 1fr; gap: 12px; align-items: start;
+  padding: 10px; margin-bottom: 8px; border: 1px solid var(--line); border-radius: 4px;
+  background: rgba(10, 22, 38, 0.45);
+}
+.quest-body { min-width: 0; }
+.quest-top { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.quest-idx { font-family: var(--display); font-size: 11px; letter-spacing: 1px; color: var(--text-faint); }
+.quest-dose { font-size: 12px; color: var(--cyan-soft); white-space: nowrap; }
+.quest-name { font-family: var(--display); font-weight: 500; font-size: 15px; line-height: 1.25; color: var(--white); margin-top: 2px; }
+.quest-meta { font-size: 12px; color: var(--text-faint); margin-top: 2px; }
+.quest-actions { display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
+.act {
+  display: inline-flex; align-items: center; gap: 5px; min-height: 34px; padding: 0 11px;
+  font: 500 12px var(--sans); color: var(--text-dim); background: transparent;
+  border: 1px solid var(--line); border-radius: 4px; text-decoration: none; cursor: pointer;
+}
+.act:active { transform: scale(0.96); }
+a.act.yt, a.act.yt:visited { color: #ff9a9a; border-color: rgba(255, 107, 107, 0.35); }
+
+/* ---------- Vignette de demo (signature) ---------- */
+.thumb {
+  position: relative; width: 76px; height: 76px; padding: 0; cursor: pointer; overflow: hidden;
+  border: 1px solid var(--line-strong); border-radius: 3px; background: var(--track);
+}
+.thumb img { display: block; width: 100%; height: 100%; object-fit: cover; filter: saturate(0.85); }
+.thumb::before {
+  content: ""; position: absolute; inset: 0; z-index: 1; pointer-events: none;
+  background: repeating-linear-gradient(to bottom, transparent 0 2px, rgba(5, 10, 20, 0.22) 2px 3px);
+}
+.thumb::after {
+  content: ""; position: absolute; inset: 3px; z-index: 2; pointer-events: none;
+  background:
+    linear-gradient(var(--accent), var(--accent)) top left / 9px 2px no-repeat,
+    linear-gradient(var(--accent), var(--accent)) top left / 2px 9px no-repeat,
+    linear-gradient(var(--accent), var(--accent)) bottom right / 9px 2px no-repeat,
+    linear-gradient(var(--accent), var(--accent)) bottom right / 2px 9px no-repeat;
+}
+.thumb-ic { position: absolute; z-index: 3; right: 6px; bottom: 5px; font-size: 12px; color: var(--white); text-shadow: 0 0 4px #000; }
+.thumb.no-demo .thumb-ic, .thumb.img-off .thumb-ic, body.no-images .thumb .thumb-ic {
+  inset: 0; display: flex; align-items: center; justify-content: center; font-size: 22px; color: var(--text-faint); text-shadow: none;
+}
+.thumb.img-off img, body.no-images .thumb img { display: none; }
+
+/* ---------- Fiche demo ---------- */
+.demo-sheet {
+  position: fixed; inset: 0; z-index: 60; display: flex; align-items: flex-end; justify-content: center;
+  background: rgba(2, 5, 10, 0.72); animation: fade-in .18s ease-out;
+}
+.demo-card {
+  width: 100%; max-width: 440px; max-height: 92vh; overflow: auto;
+  background: var(--panel-solid); border: 1px solid var(--accent-border); border-bottom: none;
+  border-radius: 10px 10px 0 0; padding: 10px 16px calc(20px + env(safe-area-inset-bottom));
+  animation: sheet-in .24s cubic-bezier(.2, .8, .2, 1);
+}
+.demo-head { display: flex; justify-content: space-between; align-items: center; }
+.demo-head .system-tag { margin: 0; text-align: left; }
+.demo-title { font-size: 20px; font-weight: 700; margin: 2px 0 10px; line-height: 1.2; }
+.demo-media { border: 1px solid var(--line); border-radius: 4px; overflow: hidden; background: var(--track); }
+.demo-media img { display: block; width: 100%; max-height: 260px; object-fit: contain; background: #fff; }
+.demo-empty { display: none; padding: 26px 16px; text-align: center; font-size: 13px; color: var(--text-dim); }
+.demo-empty .ti { display: block; font-size: 28px; margin-bottom: 6px; color: var(--text-faint); }
+.demo-media.no-demo .demo-empty { display: block; }
+.btn.yt-btn { margin-top: 12px; color: #ff9a9a; border-color: rgba(255, 107, 107, 0.45); background: rgba(255, 107, 107, 0.07); }
+.demo-cues { list-style: none; font-size: 14px; color: var(--text); line-height: 1.55; }
+.demo-cues li { position: relative; padding-left: 16px; margin-bottom: 6px; }
+.demo-cues li::before { content: "\203A"; position: absolute; left: 3px; color: var(--accent); }
+.safety-box { font-size: 13px; color: var(--orange); line-height: 1.5; border: 1px solid rgba(240, 166, 123, 0.35); border-radius: 4px; padding: 8px 10px; }
+@keyframes sheet-in { from { transform: translateY(24px); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
+
+/* ---------- Onglets ---------- */
+.seg { display: flex; gap: 3px; padding: 3px; margin-bottom: 14px; border: 1px solid var(--line); border-radius: 6px; background: var(--track); }
+.seg button {
+  flex: 1; min-height: 42px; border: 0; border-radius: 4px; cursor: pointer; background: transparent;
+  color: var(--text-dim); font: 500 12px var(--display); letter-spacing: 1.5px;
+}
+.seg button[aria-selected="true"] { background: var(--accent-bg); color: var(--white); box-shadow: inset 0 0 0 1px var(--accent-border); }
+[hidden] { display: none !important; }
+
+/* ---------- Lecteur ---------- */
+.sp-links { display: flex; justify-content: center; margin-top: 8px; }
+.sp-coach .sp-cues { font-size: 13px; }
+.sp-coach .sp-safety { font-size: 12px; }
