@@ -46,6 +46,7 @@ export function renderExpress() {
   <div id="ex-tab-prog" role="tabpanel" aria-labelledby="tab-prog"${tab === "prog" ? "" : " hidden"}>${panel(`
     <div class="section-label"><i class="ti ti-calendar"></i> RENFORCEMENT &middot; SEMAINE ${prog.week}/8</div>
     <div class="hint mb12">3 seances par semaine, jamais deux jours de suite. Prochaine : ${prog.next}.${prog.week === 8 ? " Semaine allegee." : ""}</div>
+    <div class="hint faint mb12">Chaque serie : arrete-toi quand il te reste 1 a 3 reps en reserve. Avec des kettlebells legeres, c'est ce qui fait grossir le muscle.</div>
     <div class="btn-row" id="ex-prog">${progButtons}</div>
   `)}</div>
   <div id="ex-tab-free" role="tabpanel" aria-labelledby="tab-free"${tab === "free" ? "" : " hidden"}>` + panel(`
@@ -409,11 +410,11 @@ export function renderBilan(session, realMin) {
     return `<div class="exo">
       <div class="exo-head"><span class="exo-name">${esc(e.name)}</span><span class="exo-dose">${esc(b.doseText)} prevu</span></div>
       ${inputs}
-      <label class="field">Ressenti</label>
+      <label class="field">Ressenti <span class="faint">(reps qu'il te restait)</span></label>
       <div class="chips rpe" data-i="${i}">
-        <span class="chip" data-rpe="facile"><i class="ti ti-mood-smile"></i> Facile</span>
-        <span class="chip on" data-rpe="correct"><i class="ti ti-flame"></i> Correct</span>
-        <span class="chip" data-rpe="dur"><i class="ti ti-mood-sad"></i> Dur</span>
+        <span class="chip" data-rpe="facile"><i class="ti ti-mood-smile"></i> Facile &middot; 4+</span>
+        <span class="chip on" data-rpe="correct"><i class="ti ti-flame"></i> Correct &middot; 2-3</span>
+        <span class="chip" data-rpe="dur"><i class="ti ti-mood-sad"></i> Dur &middot; 0-1</span>
       </div>
     </div>`;
   }).join("");

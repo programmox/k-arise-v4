@@ -1,6 +1,7 @@
 // K-Arise - gestion de l'etat et persistance (local-first, zero cloud)
 // L'etat vit dans localStorage. Export/import JSON pour rendre le dossier portable (Mac -> Pixel).
 import { adaptPlan } from "./running.js";
+import { planToGoal, phaseKcalDelta, weightTrend, kcalAdvice } from "./body.js";
 
 // Cle PROPRE a la V4. Les V1/V2/V3 partagent "karise_save_v1" et TRONQUENT l'historique a 500
 // entrees : tant qu'on partageait la cle, ouvrir une vieille version detruisait le surplus.
@@ -57,6 +58,11 @@ const DEFAULT_STATE = {
     athleteName: null,
     lastSyncAt: null, lastSyncError: null,
     autoSync: true
+  },
+  body: {               // objectif corps : pesees + objectif poids / % de gras (voir body.js)
+    entries: [],        // [{date, weightKg, fatPct, muscleKg}] tri recent -> ancien
+    goal: null,         // {label, weightKg, fatPct, date}
+    adjust: null        // ajustement calories applique : {phase, kcal, at}
   },
   photoDir: null,       // nom du dossier choisi (info seulement, photos hors localStorage)
   lastBackupAt: null,   // derniere date d'export JSON (pour le rappel de sauvegarde)
@@ -171,6 +177,35 @@ function sanitizeEntry(h) {
   return entry;
 }
 
+function sanitizeBodyEntry(e) {
+  if (!e || typeof e !== "object") return null;
+  const date = isoDate(e.date);
+  const weightKg = numOr(e.weightKg, 400);
+  if (!date || !weightKg || weightKg < 20) return null;
+  const fat = Number(e.fatPct); // hors 2-70 % = saisie fausse : on l'ecarte plutot que de la borner
+  return { date, weightKg, fatPct: e.fatPct != null && fat >= 2 && fat <= 70 ? fat : null, muscleKg: numOr(e.muscleKg, 300) };
+}
+
+function sanitizeBodyGoal(g) {
+  if (!g || typeof g !== "object") return null;
+  const weightKg = numOr(g.weightKg, 400), fatPct = numOr(g.fatPct, 70);
+  if (!weightKg || weightKg < 30 || !fatPct || fatPct < 3) return null;
+  return { label: strOr(g.label, "").slice(0, 60), weightKg, fatPct, date: g.date ? isoDate(g.date) : null };
+}
+
+function sanitizeBody(b) {
+  const out = { entries: [], goal: null, adjust: null };
+  if (!b || typeof b !== "object") return out;
+  out.entries = (Array.isArray(b.entries) ? b.entries : []).map(sanitizeBodyEntry).filter(Boolean)
+    .sort((x, y) => y.date.localeCompare(x.date));
+  out.goal = sanitizeBodyGoal(b.goal);
+  const a = b.adjust;
+  if (a && (a.phase === "prise" || a.phase === "seche")) {
+    out.adjust = { phase: a.phase, kcal: numOr(a.kcal, 600, 0, -600), at: isoDate(a.at) };
+  }
+  return out;
+}
+
 function sanitizeExoState(raw) {
   const out = {};
   if (!raw || typeof raw !== "object") return out;
@@ -219,6 +254,7 @@ function mergeDefaults(saved) {
   s.running = Object.assign({}, DEFAULT_STATE.running, saved.running && typeof saved.running === "object" ? saved.running : {});
   s.strava = Object.assign({}, DEFAULT_STATE.strava, saved.strava && typeof saved.strava === "object" ? saved.strava : {});
   s.activeSession = saved.activeSession && typeof saved.activeSession === "object" ? saved.activeSession : null;
+  s.body = sanitizeBody(saved.body);
   s.photoDir = strOr(saved.photoDir);
   s.lastBackupAt = isoDate(saved.lastBackupAt);
   s.createdAt = isoDate(saved.createdAt) || new Date().toISOString();
@@ -431,6 +467,10 @@ function deriveSnapshot() {
 // ---------- Enregistrer une seance ----------
 const clampN = (v, lo, hi) => Math.max(lo, Math.min(hi, Math.round(v)));
 
+// Exos kettlebell ou le gilet leste ajoute une vraie charge (bas du corps, debout)
+const VEST_OK = new Set(["kb-goblet-squat", "box-squat", "bulgarian-split-squat", "kb-lunge",
+  "kb-rdl", "kb-sl-rdl", "kb-deadlift", "kb-swing"]);
+
 // Applique la surcharge progressive d'une seance a un etat exoState (mute exoState).
 // Fonction pure et partagee : utilisee a l'enregistrement ET au recalcul depuis l'historique.
 // Retour : { prs, changes, xp } pour cette seance.
@@ -468,9 +508,13 @@ function progressEntry(exoState, entry) {
         changes.push({ name: e.name, note: `passe au ${nextW} kg` });
       } else if (e.weight != null && e.rpe === "facile" && next >= 18) {
         // Plus lourde kettlebell possedee : remettre les reps a 8 creait une dent de scie sans fin
-        // (8,10,12,14,16,8...) donc un gain NUL. On garde les reps et on progresse en densite.
+        // (8,10,12,14,16,8...) donc un gain NUL. On garde les reps et on ajoute de la difficulte :
+        // gilet leste pour le bas du corps, sinon tempo lent.
+        const vest = VEST_OK.has(e.id) && getState().equipment.includes("gilet");
         changes.push({ name: e.name, from: prev, to: next, unit: "reps",
-          note: "charge max atteinte : ralentis la descente (3 s) ou reduis le repos de 15 s" });
+          note: vest
+            ? "charge max atteinte : garde la kettlebell et ajoute le gilet leste ; deja porte ? descente en 3 s"
+            : "charge max atteinte : ralentis la descente (3 s) ou reduis le repos de 15 s ; une kettlebell plus lourde relancera la progression" });
       } else if (e.weight == null && e.rpe === "facile" && next >= 20 && getState().equipment.includes("gilet")) {
         changes.push({ name: e.name, from: prev, to: next, unit: "reps",
           note: "facile : essaie avec le gilet leste (seulement si aucune zone n'est douloureuse)" });
@@ -800,6 +844,85 @@ export function findDuplicateRunPairs() {
     }
   }
   return pairs;
+}
+
+// ---------- Objectif corps ----------
+// Une mesure par jour (la nouvelle remplace celle du meme jour). Le poids du profil suit la
+// derniere pesee : les calories de l'ecran Repas restent calees sur le poids reel.
+export function addBodyEntry(data) {
+  const s = getState();
+  const entry = sanitizeBodyEntry(Object.assign({ date: new Date().toISOString() }, data));
+  if (!entry) return false;
+  const day = entry.date.slice(0, 10);
+  s.body.entries = s.body.entries.filter(e => e.date.slice(0, 10) !== day).concat(entry)
+    .sort((x, y) => y.date.localeCompare(x.date));
+  s.profile.weightKg = s.body.entries[0].weightKg;
+  saveState();
+  return true;
+}
+
+export function deleteBodyEntry(index) {
+  const s = getState();
+  if (!s.body.entries[index]) return;
+  s.body.entries.splice(index, 1);
+  if (s.body.entries.length) s.profile.weightKg = s.body.entries[0].weightKg;
+  saveState();
+}
+
+export function setBodyGoal(goal) {
+  const s = getState();
+  s.body.goal = goal ? sanitizeBodyGoal(goal) : null;
+  s.body.adjust = null;
+  saveState();
+  return s.body.goal;
+}
+
+// kcal = null remet l'ajustement a zero ; sinon s'ajoute a l'ajustement de la meme phase
+export function applyKcalAdjust(phase, kcal) {
+  const s = getState();
+  if (kcal == null) { s.body.adjust = null; saveState(); return; }
+  const cur = s.body.adjust && s.body.adjust.phase === phase ? s.body.adjust.kcal : 0;
+  s.body.adjust = { phase, kcal: Math.max(-600, Math.min(600, cur + kcal)), at: new Date().toISOString() };
+  saveState();
+}
+
+/*
+ bodyStatus(now) : tout ce que les ecrans Forme, Statut et Repas affichent.
+ base = derniere mesure AVEC % de gras (le plan en a besoin) ; latest = derniere pesee tout court.
+*/
+export function bodyStatus(now = Date.now()) {
+  const s = getState();
+  const { entries, goal, adjust } = s.body;
+  const latest = entries[0] || null;
+  const withFat = entries.filter(e => e.fatPct != null);
+  const base = withFat[0] || null;
+  const out = { goal, entries, latest, base, plan: null, phase: null, trend: null, advice: null,
+                kcalDelta: 0, adjust: 0, adjustAt: null, leanStart: null,
+                heightM: s.profile.heightCm ? s.profile.heightCm / 100 : null };
+  if (!goal || !base) return out;
+  const weight = latest.weightKg;
+  const first = withFat[withFat.length - 1];
+  // Anciennete du suivi : le rythme de prise attendu baisse avec (body.leanRateAt)
+  const trainedMonths = Math.max(0, (now - new Date(first.date).getTime()) / (30.44 * 86400000));
+  out.plan = planToGoal({ weightKg: base.weightKg, fatPct: base.fatPct, goal,
+                          experience: s.profile.experience, heightM: out.heightM, trainedMonths });
+  out.phase = out.plan && out.plan.months.length ? out.plan.months[0].phase : null;
+  out.trend = weightTrend(entries, now);
+  out.advice = kcalAdvice(out.trend, out.phase, weight, out.plan ? out.plan.level : s.profile.experience, trainedMonths);
+  if (adjust && adjust.phase === out.phase) { out.adjust = adjust.kcal; out.adjustAt = adjust.at; }
+  out.kcalDelta = out.phase ? phaseKcalDelta(out.phase, weight) + out.adjust : 0;
+  out.leanStart = first.weightKg * (1 - first.fatPct / 100);
+  return out;
+}
+
+// Objectif nutrition impose par l'objectif corps (null si pas d'objectif actif)
+export function bodyNutritionPlan() {
+  const st = bodyStatus();
+  if (!st.plan) return null;
+  if (!st.phase) return { goal: "maintien", kcalDelta: 0, label: "Maintien (objectif atteint)" };
+  return st.phase === "prise"
+    ? { goal: "prise-muscle", kcalDelta: st.kcalDelta, label: "Prise de muscle (objectif corps)" }
+    : { goal: "seche", kcalDelta: st.kcalDelta, label: "Seche (objectif corps)" };
 }
 
 export function getRuns() {

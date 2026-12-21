@@ -47,19 +47,27 @@ function rehabExos(zones, strict, equipment, perZone, variant) {
   return out;
 }
 
-// ---------- Programme renforcement A / B / C (bloc de 8 semaines) ----------
+// ---------- Programme prise de muscle A / B / C (bloc de 8 semaines, ~80 % kettlebell + gilet) ----------
 // ids : premier exo faisable et sans risque ; load : palier kettlebell (0 leger, 1 moyen, 2 lourd)
+// Volume vise par semaine (3 seances, chaque muscle 3 fois) : environ 12 series dures pour
+// cuisses, fessiers/ischios, pectoraux et dos ; 6 pour epaules (deltoides) et triceps ; 3+ pour
+// biceps (plus les rowings). Repere : au moins 10 series par muscle et par semaine, gains
+// croissants jusqu'a ~20 (ACSM 2026, meta-regression Pelland 2024). Series a 1-3 reps de l'echec :
+// avec des charges legeres, c'est la proximite de l'echec qui fait grossir le muscle (Lopez 2021).
 const P = (ids, sets, load, fromWeek) => ({ ids, sets, load, fromWeek });
 export const PROGRAM = {
-  A: [P(["box-squat", "kb-goblet-squat", "split-squat"], 3, 1), P(["kb-rdl", "glute-bridge"], 3, 2),
-      P(["push-up"], 3), P(["kb-row", "band-row"], 3, 2), P(["calf-raise"], 2),
-      P(["er-isometric"], 4), P(["dead-bug"], 2)],
-  B: [P(["split-squat", "wall-sit"], 3), P(["hip-thrust", "glute-bridge"], 3, 2),
-      P(["kb-floor-press", "push-up"], 3, 0), P(["band-row", "kb-row"], 3, 1), P(["kb-curl"], 2, 0),
-      P(["side-plank", "dead-bug"], 2), P(["band-external-rotation", "er-isometric"], 3)],
-  C: [P(["step-up", "wall-sit"], 3), P(["kb-swing", "kb-rdl", "glute-bridge"], 4, 1),
+  A: [P(["box-squat", "kb-goblet-squat", "split-squat"], 4, 2), P(["kb-rdl", "glute-bridge"], 3, 2),
+      P(["push-up"], 3), P(["kb-row", "band-row"], 4, 2), P(["kb-lateral-raise", "band-face-pull"], 3, 0),
+      P(["kb-skull-crusher", "close-grip-push-up"], 2, 0), P(["calf-raise"], 3), P(["dead-bug"], 2)],
+  B: [P(["bulgarian-split-squat", "split-squat", "wall-sit"], 3, 0), P(["hip-thrust", "glute-bridge"], 3, 2),
+      P(["kb-floor-press", "push-up"], 3, 1), P(["kb-row", "band-row"], 3, 2), P(["kb-curl"], 3, 1),
+      P(["close-grip-push-up", "kb-skull-crusher"], 2, 0), P(["calf-raise"], 2), P(["side-plank", "dead-bug"], 2),
+      P(["band-external-rotation", "er-isometric"], 2)],
+  C: [P(["step-up", "split-squat", "wall-sit"], 3), P(["kb-goblet-squat", "box-squat"], 2, 2),
+      P(["kb-sl-rdl", "kb-rdl", "glute-bridge"], 3, 1), P(["kb-swing", "glute-bridge"], 3, 1),
       P(["nordic-assisted"], 2, null, 5), P(["push-up"], 3), P(["kb-row", "band-row"], 3, 2),
-      P(["suitcase-carry"], 3, 2), P(["band-face-pull", "scap-push-up"], 2)]
+      P(["kb-lateral-raise", "band-face-pull"], 3, 0), P(["suitcase-carry"], 2, 2),
+      P(["band-face-pull", "scap-push-up"], 2)]
 };
 
 const WEEK_MS = 7 * 86400000;

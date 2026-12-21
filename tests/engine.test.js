@@ -110,3 +110,37 @@ test("etirement epaule retire quand l'epaule est sensible", () => {
   assert.equal(stretchesForMuscles(["epaules"], ["epaule"]).length, 0);
   assert.equal(stretchesForMuscles(["epaules"]).length, 1);
 });
+
+// Volume hebdo (3 seances A/B/C) avec le materiel kettlebell + banc + gilet (+ elastiques)
+for (const gear of [["kettlebell", "banc", "gilet"], ["kettlebell", "banc", "gilet", "elastique"]]) {
+  test(`programme : >= 10 series/semaine pour les gros muscles (${gear.join("+")})`, () => {
+    const vol = {};
+    for (const l of ["A", "B", "C"]) {
+      const s = buildProgramSession(l, { equipment: gear, profile, kbWeights: [8, 12, 20] });
+      for (const b of s.main) for (const m of b.exo.muscles) vol[m] = (vol[m] || 0) + b.sets * (m === b.exo.primaryMuscle ? 1 : 0.5);
+    }
+    for (const m of ["jambes", "fessiers", "pectoraux", "dos"]) assert.ok(vol[m] >= 10, `${m} : ${vol[m]}`);
+    for (const m of ["epaules", "bras"]) assert.ok(vol[m] >= 6, `${m} : ${vol[m]}`);
+  });
+}
+
+test("programme : ~80 % des series lestees (kettlebell ou gilet possible) et seances < 60 min", () => {
+  const gear = ["kettlebell", "banc", "gilet"];
+  let kb = 0, all = 0;
+  for (const l of ["A", "B", "C"]) {
+    const s = buildProgramSession(l, { equipment: gear, profile, kbWeights: [8, 12, 20] });
+    assert.ok(s.totalMin <= 60, `${l} : ${s.totalMin} min`);
+    for (const b of s.main) { all += b.sets; if (needsKb(b) || ["push-up", "close-grip-push-up", "step-up", "split-squat"].includes(b.exo.id)) kb += b.sets; }
+  }
+  assert.ok(kb / all >= 0.7, `${kb}/${all}`);
+});
+
+test("programme : nouveaux exos references et sans doublon dans une seance", () => {
+  const ids = new Set(allExercises().map(e => e.id));
+  for (const l of Object.keys(PROGRAM)) for (const slot of PROGRAM[l]) for (const id of slot.ids) assert.ok(ids.has(id), id);
+  for (const l of ["A", "B", "C"]) {
+    const s = buildProgramSession(l, { equipment: ["kettlebell", "banc", "gilet", "elastique"], profile });
+    const got = s.main.map(b => b.exo.id);
+    assert.equal(new Set(got).size, got.length, got.join(","));
+  }
+});

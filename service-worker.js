@@ -1,5 +1,5 @@
 // K-Arise - service worker : cache l'app pour un fonctionnement hors-ligne
-const CACHE = "karise4-v6"; // prefixe "karise4-" : ne touche jamais aux caches V1/V2
+const CACHE = "karise4-v8"; // prefixe "karise4-" : ne touche jamais aux caches V1/V2
 const ASSETS = [
   "./index.html",
   "./css/style.css",
@@ -14,6 +14,8 @@ const ASSETS = [
   "./js/screen-course.js",
   "./js/screen-run-live.js",
   "./js/screen-run-log.js",
+  "./js/body.js",
+  "./js/screen-corps.js",
   "./js/wakelock.js",
   "./js/screen-status.js",
   "./js/screen-onboarding.js",

@@ -9,16 +9,18 @@ import {
 } from "./screens.js";
 import { handleOAuthRedirect, syncIfDue } from "./strava.js";
 import { renderRunLog } from "./screen-run-log.js";
+import { renderCorps } from "./screen-corps.js";
 
 const TITLES = {
   status: "STATUT", express: "QUETE EXPRESS", libre: "SEANCE LIBRE",
   course: "EXPLORATION", "run-log": "AJOUTER UNE COURSE", suivi: "SUIVI", nutrition: "RECUP & REPAS",
-  equipment: "INVENTAIRE", profile: "PROFIL"
+  equipment: "INVENTAIRE", profile: "PROFIL", corps: "FORME"
 };
 
 // Design V2 : 1 accent dominant par ecran (semantique — ambre=progression, vert=recup)
 const ACCENTS = {
   suivi: "amber",
+  corps: "amber",
   nutrition: "green"
 };
 
@@ -30,6 +32,7 @@ const ROUTES = {
   libre: renderLibre,
   course: renderCourse,
   "run-log": renderRunLog,
+  corps: renderCorps,
   suivi: renderSuivi,
   nutrition: renderNutrition,
   profile: renderProfile
@@ -80,7 +83,7 @@ function route() {
     if (nav) nav.style.display = "none";
   } else {
     setHeader(TITLES[hash] || "K-ARISE", hash !== "status");
-    renderNav(hash === "run-log" ? "course" : hash);
+    renderNav(hash === "run-log" ? "course" : hash === "corps" ? "status" : hash);
   }
   window.scrollTo(0, 0);
 }

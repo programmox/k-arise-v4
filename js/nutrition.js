@@ -102,12 +102,14 @@ export const GOAL_LABELS = Object.fromEntries(Object.entries(GOAL_PARAMS).map(([
  - daily : objectifs sur la journee
  - post  : dose a viser dans le repas qui suit la seance
 */
-export function computeNeeds(profile, lastSession) {
+export function computeNeeds(profile, lastSession, plan) {
   const kg = profile.weightKg || 75;
   const cm = profile.heightCm || 175;
   const age = profile.age || 30;
-  const goal = profile.nutritionGoal || "prise-muscle";
-  const gp = GOAL_PARAMS[goal] || GOAL_PARAMS["prise-muscle"];
+  // plan (optionnel) : impose par l'objectif corps — phase et calories recalees sur la tendance
+  const goal = plan ? plan.goal : (profile.nutritionGoal || "prise-muscle");
+  const gp0 = GOAL_PARAMS[goal] || GOAL_PARAMS["prise-muscle"];
+  const gp = plan ? Object.assign({}, gp0, { kcalDelta: plan.kcalDelta, label: plan.label }) : gp0;
 
   // BMR Mifflin-St Jeor
   const bmr = profile.sex === "f"

@@ -3,8 +3,9 @@ import {
   getState, progress, muscleDebt, dailyMission,
   performanceRank, activeTitle, currentStreak,
   getActiveSession, clearActiveSession,
-  exportSave, backupReminderDue, currentEnergy
+  exportSave, backupReminderDue, currentEnergy, bodyStatus
 } from "./store.js";
+import { PHASE_LABELS } from "./body.js";
 import { MUSCLE_LABELS, programStatus, ZONES } from "./engine.js";
 import { app, esc, toast, panel, go } from "./ui.js";
 import { renderSessionPlayer } from "./screen-session.js";
@@ -20,6 +21,18 @@ export function renderStatus() {
   const streak = currentStreak();
   const active = getActiveSession();
   const prog = programStatus(s.history);
+  const body = bodyStatus();
+  const f1 = v => v.toFixed(1).replace(".", ",");
+  const bodyCard = body.goal && body.base ? panel(`
+      <div class="section-label"><i class="ti ti-target-arrow"></i> FORME${body.goal.label ? " &middot; " + esc(body.goal.label.toUpperCase()) : ""}</div>
+      <div class="row"><span class="white">${f1(body.latest.weightKg)} kg &middot; ${f1(body.base.fatPct)} %</span><span class="amber">&rarr; ${f1(body.goal.weightKg)} kg &middot; ${f1(body.goal.fatPct)} %</span></div>
+      <div class="hint">${body.phase ? "Phase : " + esc(PHASE_LABELS[body.phase].toLowerCase()) + (body.plan.totalMonths ? " &middot; objectif estime dans " + body.plan.totalMonths + " mois" : "") : "Objectif atteint."}</div>
+      <a class="btn ghost mt12" href="#corps"><i class="ti ti-scale"></i> PESEE ET OBJECTIF</a>
+    `) : panel(`
+      <div class="section-label"><i class="ti ti-target-arrow"></i> OBJECTIF CORPS</div>
+      <div class="hint" style="margin-top:0">${body.goal ? "Ajoute une mesure avec ton % de gras pour lancer la trajectoire." : "Fixe un poids et un % de gras vises : le Systeme calcule les phases et tes calories."}</div>
+      <a class="btn ghost mt12" href="#corps"><i class="ti ti-target-arrow"></i> ${body.goal ? "AJOUTER UNE MESURE" : "DEFINIR MON OBJECTIF"}</a>
+    `);
   const backupBanner = backupReminderDue() ? panel(`
       <div class="section-label" style="color:var(--orange)"><i class="ti ti-alert-triangle"></i> SAUVEGARDE CONSEILLEE</div>
       <div class="hint mb12">Tes donnees vivent uniquement sur cet appareil. Pas d'export depuis plus de 7 jours : exporte une copie pour ne rien perdre.</div>
@@ -84,6 +97,7 @@ export function renderStatus() {
       <div class="hint mb12">Renforcement corps entier${s.settings.zones.length ? " &middot; zones menagees : " + s.settings.zones.map(z => esc(ZONES[z])).join(", ") : ""}.</div>
       <button class="btn green-btn" id="st-prog"><i class="ti ti-player-play"></i> LANCER LA SEANCE ${prog.next}</button>
     `) +
+    bodyCard +
     panel(`
       <div class="section-label"><i class="ti ti-target"></i> MISSION DU JOUR</div>
       <div class="white mb8" style="font-size:14px">${mission.targets.map(t => esc(MUSCLE_LABELS[t] || t)).join(" + ")} &middot; ${mission.minutes} min</div>

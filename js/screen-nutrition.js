@@ -1,5 +1,5 @@
 // K-Arise - NUTRITION (recuperation : besoins post-effort, objectifs jour, recette filtrable)
-import { getState, saveState } from "./store.js";
+import { getState, saveState, bodyNutritionPlan } from "./store.js";
 import {
   loadRecipes, selectRecipes, computeNeeds, recipeVideoUrl, recipePhotoUrl, recipeImageUrl,
   INGREDIENTS, ingredientLabel, GOAL_LABELS
@@ -15,7 +15,8 @@ function metricCard(label, value, unit) {
 export function renderNutrition() {
   const s = getState();
   const last = s.history[0] || null;
-  const needs = computeNeeds(s.profile, last);
+  const bodyPlan = bodyNutritionPlan();
+  const needs = computeNeeds(s.profile, last, bodyPlan);
   const excluded = [];
 
   const goalOptions = Object.entries(GOAL_LABELS).map(([k, v]) =>
@@ -56,7 +57,9 @@ export function renderNutrition() {
         <div style="flex:1">${metricCard("Hydratation", (needs.daily.water / 1000).toFixed(1), "L")}</div>
         <div style="flex:1">
           <label class="field">Objectif nutrition</label>
-          <select id="nu-goal">${goalOptions}</select>
+          ${bodyPlan
+            ? `<a class="btn ghost small" href="#corps" style="margin:0">${esc(bodyPlan.label)}</a>`
+            : `<select id="nu-goal">${goalOptions}</select>`}
         </div>
       </div>
       <div class="hint faint mt12"><i class="ti ti-book"></i> ${esc(needs.basis)} Le total journalier prime sur le timing exact.</div>
@@ -70,7 +73,7 @@ export function renderNutrition() {
     `);
 
   // objectif nutrition -> recalcul
-  document.getElementById("nu-goal").addEventListener("change", e => {
+  document.getElementById("nu-goal")?.addEventListener("change", e => {
     s.profile.nutritionGoal = e.target.value;
     saveState();
     renderNutrition();

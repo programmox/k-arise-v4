@@ -237,3 +237,11 @@ test("course aberrante marquee suspecte (saut GPS)", () => {
   const ok = store.recordRun({ distanceKm: 10, durationSec: 3000 });
   assert.equal(ok.entry.run.suspect, false);
 });
+
+test("KB : charge max atteinte sur un exo de jambes + gilet possede -> conseille le gilet", () => {
+  const s = store.loadState();
+  s.equipment = ["kettlebell", "gilet"]; s.settings.kbWeights = [8, 12, 20]; store.saveState();
+  const r = store.recordSession(kbSession(20, 16, "facile"));
+  assert.match(r.changes[0].note, /gilet/);
+  assert.equal(store.getExoState("kb-goblet-squat").weight, 20);
+});

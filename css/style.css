@@ -438,3 +438,17 @@ a.act.yt, a.act.yt:visited { color: #ff9a9a; border-color: rgba(255, 107, 107, 0
 .sp-links { display: flex; justify-content: center; margin-top: 8px; }
 .sp-coach .sp-cues { font-size: 13px; }
 .sp-coach .sp-safety { font-size: 12px; }
+
+/* ---------- Forme (objectif corps) ---------- */
+.body-route { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.body-route > .ti { font-size: 26px; }
+.body-num { font-family: var(--display); font-weight: 700; font-size: 30px; line-height: 1.05; letter-spacing: -0.02em; color: var(--white); font-variant-numeric: tabular-nums; }
+.body-num.amber { color: var(--amber-soft); }
+.body-num small { font-size: 13px; font-weight: 500; color: var(--text-faint); letter-spacing: 0; }
+.body-sub { font-size: 12px; margin-top: 2px; }
+.phase-bar { position: relative; display: flex; gap: 2px; height: 10px; margin-top: 12px; }
+.phase-seg { border-radius: 2px; min-width: 4px; }
+.phase-seg.prise { background: var(--amber); }
+.phase-seg.seche { background: var(--cyan); }
+.phase-now { position: absolute; left: 0; top: -4px; bottom: -4px; width: 2px; background: var(--white); border-radius: 1px; }
+.linkish { background: none; border: 0; padding: 0; color: var(--cyan-soft); font: inherit; text-decoration: underline; cursor: pointer; }
