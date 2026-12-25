@@ -1,171 +1,1495 @@
 {
-  "meta": {
-    "version": 1,
-    "note": "Recettes post-effort orientees recuperation et prise de muscle (omnivore, haute teneur en proteines). Macros approximatives par portion, pour guidage. ingredients = cles de l'inventaire cuisine.",
-    "science": "Cibles basees sur le consensus ISSN : proteines 1.4-2.0 g/kg/j (haut de fourchette pour la prise de muscle), dose post-effort 0.25-0.4 g/kg, glucides pour reconstituer le glycogene. Le total journalier prime sur le timing exact."
-  },
-  "recipes": [
+ "meta": {
+  "version": 2,
+  "note": "items = grammes pour 1 portion de base (feculents et viandes crus, legumineuses cuites). L'app recale les grammes sur la cible du repas (scaleRecipe). Macros calculees depuis FOOD (valeurs moyennes type Ciqual).",
+  "sources": "Recettes avec source : lues sur 750g.com le 25/12/2026 puis reecrites et adaptees (quantites, produits Picard/Leclerc). Marmiton et Cuisine AZ refusent la lecture automatique.",
+  "science": "Proteines 1,4-2,0 g/kg/j (ISSN 2017, plateau ~1,6 g/kg Morton 2018), ~0,4 g/kg par repas sur 4 repas (Schoenfeld et Aragon 2018), fibres 30 g/j et poisson 2 fois par semaine dont 1 gras (ANSES)."
+ },
+ "recipes": [
+  {
+   "id": "porridge-pomme-cannelle",
+   "name": "Porridge pomme-cannelle et skyr",
+   "slot": "matin",
+   "prepMin": 10,
+   "tags": [
+    "petit-dej",
+    "fibres"
+   ],
+   "items": [
     {
-      "id": "bol-poulet-riz-brocoli",
-      "name": "Bol poulet, riz, brocoli",
-      "kcal": 620, "protein": 50, "carbs": 65, "fat": 14, "prepMin": 20,
-      "ingredients": ["poulet", "riz", "brocoli", "huile-olive"],
-      "tags": ["post-effort", "rassasiant"],
-      "steps": ["Cuis le riz. Poele le poulet en des avec un filet d'huile.", "Vapeur le brocoli 6-8 min.", "Assemble, sel/poivre."],
-      "tip": "Combo proteines + glucides ideal juste apres la seance pour relancer la synthese musculaire."
+     "k": "flocons-avoine",
+     "g": 60
     },
     {
-      "id": "omelette-fromage-pain",
-      "name": "Omelette 4 oeufs, fromage, pain complet",
-      "kcal": 520, "protein": 34, "carbs": 30, "fat": 28, "prepMin": 10,
-      "ingredients": ["oeufs", "fromage", "pain-complet", "huile-olive"],
-      "tags": ["rapide", "post-effort"],
-      "steps": ["Bats 4 oeufs, cuis a la poele avec un peu d'huile.", "Ajoute le fromage, plie.", "Sers avec le pain complet."],
-      "tip": "Les oeufs sont une proteine complete de reference (riche en leucine, declencheur de l'anabolisme)."
+     "k": "lait",
+     "g": 250
     },
     {
-      "id": "pates-thon-tomate",
-      "name": "Pates thon-tomate",
-      "kcal": 600, "protein": 40, "carbs": 80, "fat": 12, "prepMin": 15,
-      "ingredients": ["pates", "thon", "tomate", "huile-olive"],
-      "tags": ["rapide", "glucides+"],
-      "steps": ["Cuis les pates.", "Chauffe la tomate avec le thon egoutte et un filet d'huile.", "Melange."],
-      "tip": "Beaucoup de glucides : parfait si la seance etait longue ou cardio (recharge du glycogene)."
+     "k": "skyr",
+     "g": 150
     },
     {
-      "id": "bowl-fromage-blanc-avoine",
-      "name": "Bowl fromage blanc, avoine, banane, cacahuete",
-      "kcal": 480, "protein": 38, "carbs": 55, "fat": 12, "prepMin": 5,
-      "ingredients": ["fromage-blanc", "flocons-avoine", "banane", "beurre-cacahuete", "miel"],
-      "tags": ["rapide", "sans-cuisson", "post-effort"],
-      "steps": ["Melange le fromage blanc et les flocons d'avoine.", "Ajoute la banane en rondelles, le beurre de cacahuete et un filet de miel."],
-      "tip": "Caseine (fromage blanc) a digestion lente : bon pour nourrir le muscle sur la duree, ideal le soir."
+     "k": "pomme",
+     "g": 150
     },
     {
-      "id": "saumon-patate-douce-epinards",
-      "name": "Saumon, patate douce, epinards",
-      "kcal": 580, "protein": 42, "carbs": 45, "fat": 24, "prepMin": 25,
-      "ingredients": ["saumon", "patate-douce", "epinards", "huile-olive"],
-      "tags": ["complet", "omega-3"],
-      "steps": ["Roti la patate douce en des au four 20 min.", "Poele le saumon 4 min par face.", "Fais tomber les epinards a la poele."],
-      "tip": "Les omega-3 du saumon aident a reduire l'inflammation post-effort et la recuperation."
-    },
-    {
-      "id": "chili-boeuf-riz-haricots",
-      "name": "Boeuf hache, riz, haricots rouges",
-      "kcal": 650, "protein": 45, "carbs": 60, "fat": 22, "prepMin": 25,
-      "ingredients": ["boeuf-hache", "riz", "haricots-rouges", "tomate"],
-      "tags": ["rassasiant", "fer"],
-      "steps": ["Cuis le riz.", "Fais revenir le boeuf, ajoute tomate et haricots.", "Mijote 10 min, sers sur le riz."],
-      "tip": "Riche en proteines, fer et glucides : repas de recup costaud apres une grosse seance."
-    },
-    {
-      "id": "wrap-poulet-avocat",
-      "name": "Wrap poulet-avocat",
-      "kcal": 560, "protein": 40, "carbs": 45, "fat": 22, "prepMin": 12,
-      "ingredients": ["poulet", "pain-complet", "avocat", "tomate"],
-      "tags": ["rapide", "nomade"],
-      "steps": ["Poele le poulet en lamelles.", "Garnis le pain avec avocat ecrase, tomate et poulet."],
-      "tip": "Bon gras (avocat) + proteines : rassasiant et transportable au boulot."
-    },
-    {
-      "id": "shake-whey-avoine",
-      "name": "Shake whey, banane, avoine, cacahuete",
-      "kcal": 520, "protein": 45, "carbs": 55, "fat": 14, "prepMin": 3,
-      "ingredients": ["whey", "banane", "lait", "flocons-avoine", "beurre-cacahuete"],
-      "tags": ["rapide", "sans-cuisson", "post-effort"],
-      "steps": ["Mixe le tout avec le lait jusqu'a consistance lisse."],
-      "tip": "La solution la plus rapide pour atteindre la dose proteique post-effort quand tu n'as pas le temps de cuisiner."
-    },
-    {
-      "id": "yaourt-grec-noix-banane",
-      "name": "Yaourt grec, miel, noix, banane",
-      "kcal": 420, "protein": 28, "carbs": 45, "fat": 16, "prepMin": 3,
-      "ingredients": ["yaourt-grec", "miel", "noix", "banane"],
-      "tags": ["rapide", "sans-cuisson", "collation"],
-      "steps": ["Verse le yaourt, ajoute banane, noix et miel."],
-      "tip": "Collation proteinee parfaite entre deux repas pour lisser ton apport sur la journee."
-    },
-    {
-      "id": "quinoa-pois-chiches",
-      "name": "Quinoa, pois chiches, legumes",
-      "kcal": 540, "protein": 26, "carbs": 70, "fat": 16, "prepMin": 25,
-      "ingredients": ["quinoa", "pois-chiches", "epinards", "tomate", "huile-olive"],
-      "tags": ["vegetarien", "fibres"],
-      "steps": ["Cuis le quinoa.", "Rechauffe pois chiches, epinards et tomate a la poele.", "Melange avec un filet d'huile."],
-      "tip": "Quinoa + pois chiches = proteines vegetales completes, bonne option si pas de viande sous la main."
-    },
-    {
-      "id": "oeufs-brouilles-patate-avocat",
-      "name": "Oeufs brouilles, patate douce, avocat",
-      "kcal": 540, "protein": 28, "carbs": 40, "fat": 28, "prepMin": 15,
-      "ingredients": ["oeufs", "patate-douce", "avocat", "huile-olive"],
-      "tags": ["post-effort", "rassasiant"],
-      "steps": ["Roti la patate douce en des.", "Brouille 3-4 oeufs.", "Sers avec l'avocat tranche."],
-      "tip": "Glucides a index modere (patate douce) pour une energie stable apres l'effort."
-    },
-    {
-      "id": "lentilles-riz-oeuf",
-      "name": "Lentilles, riz, oeuf",
-      "kcal": 560, "protein": 30, "carbs": 75, "fat": 12, "prepMin": 30,
-      "ingredients": ["lentilles", "riz", "oeufs"],
-      "tags": ["economique", "fibres"],
-      "steps": ["Cuis lentilles et riz.", "Ajoute un ou deux oeufs au plat ou durs.", "Assaisonne."],
-      "tip": "Riz + lentilles forment une proteine complete, et l'oeuf booste la qualite proteique du plat."
-    },
-    {
-      "id": "toast-thon",
-      "name": "Toast au thon",
-      "kcal": 340, "protein": 28, "carbs": 32, "fat": 10, "prepMin": 5,
-      "ingredients": ["thon", "pain-complet", "huile-olive"],
-      "tags": ["rapide", "sans-cuisson", "minimal"],
-      "steps": ["Egoutte le thon, ecrase-le avec un filet d'huile, sel/poivre.", "Etale sur le pain complet grille."],
-      "tip": "Depannage proteine + glucides quand le frigo est presque vide. Ajoute tomate ou avocat si tu en as."
-    },
-    {
-      "id": "riz-thon",
-      "name": "Riz au thon",
-      "kcal": 480, "protein": 32, "carbs": 70, "fat": 8, "prepMin": 15,
-      "ingredients": ["riz", "thon", "huile-olive"],
-      "tags": ["rapide", "glucides+", "minimal"],
-      "steps": ["Cuis le riz.", "Melange le thon egoutte avec un filet d'huile, sel/poivre."],
-      "tip": "Beaucoup de glucides pour recharger le glycogene, avec une proteine maigre. Une tomate ou des epinards completent bien."
-    },
-    {
-      "id": "avocado-toast-oeuf",
-      "name": "Avocado toast, oeuf",
-      "kcal": 420, "protein": 20, "carbs": 30, "fat": 24, "prepMin": 8,
-      "ingredients": ["pain-complet", "avocat", "oeufs"],
-      "tags": ["rapide", "minimal"],
-      "steps": ["Ecrase l'avocat sur le pain grille, sel/poivre.", "Pose un oeuf au plat ou poche par-dessus."],
-      "tip": "Bon gras + proteine complete. Simple et rassasiant pour un petit-dej ou une collation post-effort legere."
-    },
-    {
-      "id": "omelette-nature",
-      "name": "Omelette nature",
-      "kcal": 300, "protein": 24, "carbs": 2, "fat": 22, "prepMin": 6,
-      "ingredients": ["oeufs", "huile-olive"],
-      "tags": ["rapide", "minimal", "post-effort"],
-      "steps": ["Bats 3-4 oeufs, sel/poivre.", "Cuis a la poele avec un peu d'huile."],
-      "tip": "La base proteique la plus accessible. Ajoute fromage, epinards ou pain selon ce que tu as."
-    },
-    {
-      "id": "fromage-blanc-banane",
-      "name": "Fromage blanc, banane, miel",
-      "kcal": 300, "protein": 24, "carbs": 40, "fat": 3, "prepMin": 3,
-      "ingredients": ["fromage-blanc", "banane", "miel"],
-      "tags": ["rapide", "sans-cuisson", "minimal", "collation"],
-      "steps": ["Verse le fromage blanc, ajoute la banane en rondelles et un filet de miel."],
-      "tip": "Caseine a digestion lente : nourrit le muscle sur la duree. Ajoute noix ou avoine si tu en as."
-    },
-    {
-      "id": "banane-cacahuete",
-      "name": "Banane, beurre de cacahuete",
-      "kcal": 280, "protein": 9, "carbs": 35, "fat": 14, "prepMin": 2,
-      "ingredients": ["banane", "beurre-cacahuete"],
-      "tags": ["rapide", "sans-cuisson", "minimal", "collation"],
-      "steps": ["Tranche la banane, tartine ou trempe dans le beurre de cacahuete."],
-      "tip": "Collation energie d'avant ou apres seance. Pauvre en proteines : a completer dans la journee."
+     "k": "miel",
+     "g": 10
     }
-  ]
+   ],
+   "extras": [
+    "cannelle"
+   ],
+   "steps": [
+    "Fais cuire les flocons dans le lait 5 a 8 min a feu moyen en remuant (ou 2 min au micro-ondes).",
+    "Rape la pomme au dernier moment et melange-la au porridge.",
+    "Ajoute le skyr, la cannelle et le miel."
+   ],
+   "tip": "Le skyr apporte l'essentiel des proteines : la version d'origine (flocons, lait, pomme) en a trop peu pour un repas.",
+   "source": {
+    "site": "750g",
+    "title": "Porridge a la pomme et a la cannelle",
+    "url": "https://www.750g.com/porridge-a-la-pomme-et-a-la-cannelle-r33532.htm",
+    "rating": "3,9/5, 22 avis",
+    "adapted": "Skyr ajoute pour les proteines, lait de vache."
+   },
+   "ingredients": [
+    "flocons-avoine",
+    "lait",
+    "skyr",
+    "pomme",
+    "miel"
+   ]
+  },
+  {
+   "id": "overnight-porridge",
+   "name": "Overnight porridge aux fruits rouges",
+   "slot": "matin",
+   "prepMin": 5,
+   "tags": [
+    "petit-dej",
+    "sans-cuisson",
+    "a preparer la veille"
+   ],
+   "items": [
+    {
+     "k": "flocons-avoine",
+     "g": 50
+    },
+    {
+     "k": "lait",
+     "g": 150
+    },
+    {
+     "k": "yaourt-grec",
+     "g": 200
+    },
+    {
+     "k": "fruits-rouges",
+     "g": 100
+    },
+    {
+     "k": "miel",
+     "g": 10
+    }
+   ],
+   "extras": [
+    "1 c. a c. de graines de chia (option)",
+    "1 pincee de quatre-epices"
+   ],
+   "steps": [
+    "Le soir : melange flocons, lait, miel et epices dans un bocal, ferme et mets au frigo.",
+    "Le matin : ajoute le yaourt grec et les fruits rouges (surgeles, ils decongelent dans le bocal).",
+    "Se garde 3 jours au frigo : prepares-en plusieurs d'un coup."
+   ],
+   "tip": "Pratique les jours presses : zero cuisson le matin.",
+   "source": {
+    "site": "750g",
+    "title": "Porridge sans cuisson ou Overnight Porridge",
+    "url": "https://www.750g.com/porridge-sans-cuisson-ou-overnight-porridge-r100489.htm",
+    "rating": "4,3/5, 18 avis",
+    "adapted": "Yaourt grec en plus grande quantite, fruits rouges a la place du chocolat."
+   },
+   "ingredients": [
+    "flocons-avoine",
+    "lait",
+    "yaourt-grec",
+    "fruits-rouges",
+    "miel"
+   ]
+  },
+  {
+   "id": "pancakes-banane-avoine",
+   "name": "Pancakes banane-avoine et fromage blanc",
+   "slot": "matin",
+   "prepMin": 10,
+   "tags": [
+    "petit-dej",
+    "rapide"
+   ],
+   "items": [
+    {
+     "k": "oeufs",
+     "g": 120
+    },
+    {
+     "k": "flocons-avoine",
+     "g": 50
+    },
+    {
+     "k": "banane",
+     "g": 120
+    },
+    {
+     "k": "fromage-blanc",
+     "g": 200
+    },
+    {
+     "k": "huile-olive",
+     "g": 5
+    }
+   ],
+   "extras": [],
+   "steps": [
+    "Ecrase la banane a la fourchette, ajoute les oeufs et les flocons, melange.",
+    "Fais chauffer une poele avec un peu d'huile, verse une petite louche de pate.",
+    "Cuis 2 min par face. Sers avec le fromage blanc a cote."
+   ],
+   "tip": "Pate trop dense ? Ajoute un oeuf (c'est aussi ce que conseillent les commentaires de la recette).",
+   "source": {
+    "site": "750g",
+    "title": "Pancakes a la banane et aux flocons d'avoine",
+    "url": "https://www.750g.com/pancakes-a-la-banane-et-aux-flocons-d-avoine-r203065.htm",
+    "rating": "3,9/5, 33 avis",
+    "adapted": "Plus d'oeufs, fromage blanc en accompagnement."
+   },
+   "ingredients": [
+    "oeufs",
+    "flocons-avoine",
+    "banane",
+    "fromage-blanc",
+    "huile-olive"
+   ]
+  },
+  {
+   "id": "bowl-fromage-blanc-avoine",
+   "name": "Bol fromage blanc, avoine, banane",
+   "slot": "matin",
+   "prepMin": 5,
+   "tags": [
+    "rapide",
+    "sans-cuisson",
+    "post-effort"
+   ],
+   "items": [
+    {
+     "k": "fromage-blanc",
+     "g": 250
+    },
+    {
+     "k": "flocons-avoine",
+     "g": 50
+    },
+    {
+     "k": "banane",
+     "g": 120
+    },
+    {
+     "k": "beurre-cacahuete",
+     "g": 15
+    },
+    {
+     "k": "miel",
+     "g": 10
+    }
+   ],
+   "extras": [],
+   "steps": [
+    "Verse le fromage blanc dans un bol.",
+    "Ajoute les flocons, la banane en rondelles, le beurre de cacahuete et le miel."
+   ],
+   "tip": "5 minutes, zero cuisson : le plus simple pour un petit-dejeuner riche en proteines.",
+   "ingredients": [
+    "fromage-blanc",
+    "flocons-avoine",
+    "banane",
+    "beurre-cacahuete",
+    "miel"
+   ]
+  },
+  {
+   "id": "shake-whey-avoine",
+   "name": "Shake whey, avoine, banane",
+   "slot": "matin",
+   "prepMin": 3,
+   "tags": [
+    "rapide",
+    "sans-cuisson",
+    "post-effort"
+   ],
+   "items": [
+    {
+     "k": "whey",
+     "g": 30
+    },
+    {
+     "k": "lait",
+     "g": 300
+    },
+    {
+     "k": "flocons-avoine",
+     "g": 40
+    },
+    {
+     "k": "banane",
+     "g": 120
+    },
+    {
+     "k": "beurre-cacahuete",
+     "g": 15
+    }
+   ],
+   "extras": [],
+   "steps": [
+    "Mets tout dans un blender et mixe 30 s."
+   ],
+   "tip": "Depanne quand tu n'as pas le temps de manger : a boire dans l'heure apres la seance.",
+   "ingredients": [
+    "whey",
+    "lait",
+    "flocons-avoine",
+    "banane",
+    "beurre-cacahuete"
+   ]
+  },
+  {
+   "id": "poulet-curry-coco",
+   "name": "Poulet curry-coco, riz et brocoli",
+   "slot": "plat",
+   "prepMin": 30,
+   "tags": [
+    "rassasiant",
+    "post-effort"
+   ],
+   "items": [
+    {
+     "k": "poulet",
+     "g": 170
+    },
+    {
+     "k": "riz",
+     "g": 80
+    },
+    {
+     "k": "lait-coco",
+     "g": 50
+    },
+    {
+     "k": "brocoli",
+     "g": 150
+    }
+   ],
+   "extras": [
+    "1 oignon ou 2 echalotes",
+    "1 c. a s. de curry en poudre"
+   ],
+   "steps": [
+    "Fais dorer le poulet en morceaux 3 min dans une poele, reserve-le.",
+    "Fais revenir l'oignon emince, ajoute le curry 30 s puis le lait de coco, porte a ebullition.",
+    "Remets le poulet et laisse mijoter 15 min. Pendant ce temps, cuis le riz et le brocoli a la vapeur."
+   ],
+   "tip": "Le lait de coco est gras : 50 ml par personne suffisent pour le gout.",
+   "source": {
+    "site": "750g",
+    "title": "Poulet, curry et coco",
+    "url": "https://www.750g.com/poulet-curry-et-coco-r1944.htm",
+    "rating": "4,3/5, 69 avis",
+    "adapted": "Sans farine, moins de lait de coco, brocoli ajoute."
+   },
+   "ingredients": [
+    "poulet",
+    "riz",
+    "lait-coco",
+    "brocoli"
+   ]
+  },
+  {
+   "id": "chili-boeuf-riz-haricots",
+   "name": "Chili con carne et riz",
+   "slot": "plat",
+   "prepMin": 40,
+   "tags": [
+    "rassasiant",
+    "fer",
+    "batch cooking"
+   ],
+   "image": "assets/recipes/chili-boeuf-riz-haricots.jpg",
+   "items": [
+    {
+     "k": "boeuf-hache",
+     "g": 150
+    },
+    {
+     "k": "haricots-rouges",
+     "g": 120
+    },
+    {
+     "k": "tomate",
+     "g": 200
+    },
+    {
+     "k": "riz",
+     "g": 70
+    }
+   ],
+   "extras": [
+    "1/2 oignon",
+    "1 gousse d'ail",
+    "1 c. a c. de cumin",
+    "piment en poudre",
+    "1 c. a s. de concentre de tomate"
+   ],
+   "steps": [
+    "Fais revenir le boeuf sans matiere grasse 8 min, reserve. Dans la meme cocotte, fais suer oignon et ail 5 min.",
+    "Remets la viande avec les epices, les tomates (pelees en boite ou fraiches), le concentre et les haricots rinces.",
+    "Laisse mijoter a couvert au moins 30 min (1 h c'est encore mieux). Sers avec le riz."
+   ],
+   "tip": "Fais-en 4 portions d'un coup : ca se garde 3 jours au frigo et se congele tres bien.",
+   "source": {
+    "site": "750g",
+    "title": "Chili con carne traditionnel",
+    "url": "https://www.750g.com/chili-con-carne-r10937.htm",
+    "rating": "3,8/5, 68 avis",
+    "adapted": "Boeuf 5 % de gras, mijotage raccourci, sans tabasco ni bouillon."
+   },
+   "ingredients": [
+    "boeuf-hache",
+    "haricots-rouges",
+    "tomate",
+    "riz"
+   ]
+  },
+  {
+   "id": "dahl-lentilles-raita",
+   "name": "Dahl de lentilles, riz et raita",
+   "slot": "plat",
+   "prepMin": 30,
+   "tags": [
+    "vegetarien",
+    "fibres"
+   ],
+   "items": [
+    {
+     "k": "lentilles",
+     "g": 200
+    },
+    {
+     "k": "yaourt-grec",
+     "g": 150
+    },
+    {
+     "k": "riz",
+     "g": 60
+    },
+    {
+     "k": "lait-coco",
+     "g": 40
+    },
+    {
+     "k": "tomate",
+     "g": 100
+    }
+   ],
+   "extras": [
+    "1 oignon rouge",
+    "1 gousse d'ail",
+    "2 cm de gingembre",
+    "1 c. a s. de curry",
+    "coriandre"
+   ],
+   "steps": [
+    "Fais revenir oignon, ail et gingembre 5 min, ajoute le curry et la tomate.",
+    "Ajoute le lait de coco et les lentilles (corail crues : 15 min de cuisson avant ; en boite : rincees), laisse 5 min.",
+    "Cuis le riz. Sers le dahl avec le riz et le yaourt grec a cote (raita : yaourt, sel, un peu de cumin)."
+   ],
+   "tip": "Les lentilles seules n'apportent pas assez de proteines pour un repas : le yaourt grec complete.",
+   "source": {
+    "site": "750g",
+    "title": "Dahl de lentilles corail",
+    "url": "https://www.750g.com/dahl-de-lentilles-corail-r202235.htm",
+    "rating": "4,7/5, 48 avis",
+    "adapted": "Moins de lait de coco, yaourt grec en raita pour les proteines."
+   },
+   "ingredients": [
+    "lentilles",
+    "yaourt-grec",
+    "riz",
+    "lait-coco",
+    "tomate"
+   ]
+  },
+  {
+   "id": "choukchouka",
+   "name": "Choukchouka aux oeufs et feta",
+   "slot": "plat",
+   "prepMin": 25,
+   "tags": [
+    "vegetarien",
+    "une poele"
+   ],
+   "items": [
+    {
+     "k": "oeufs",
+     "g": 240
+    },
+    {
+     "k": "tomate",
+     "g": 250
+    },
+    {
+     "k": "poelee-legumes",
+     "g": 200
+    },
+    {
+     "k": "fromage",
+     "g": 30
+    },
+    {
+     "k": "pain-complet",
+     "g": 70
+    },
+    {
+     "k": "huile-olive",
+     "g": 10
+    }
+   ],
+   "extras": [
+    "1 oignon",
+    "2 gousses d'ail",
+    "cumin ou paprika"
+   ],
+   "steps": [
+    "Fais revenir oignon et ail dans l'huile 5 min, ajoute la poelee de legumes (ou des poivrons) 5 min.",
+    "Ajoute les tomates coupees, sale, poivre, laisse compoter 10 min.",
+    "Creuse des puits, casse les oeufs dedans, couvre 5 a 6 min. Emiette le fromage (feta) et sers avec le pain."
+   ],
+   "tip": "Un plat en une seule poele, pret en 25 minutes.",
+   "source": {
+    "site": "750g",
+    "title": "Choukchouka",
+    "url": "https://www.750g.com/choukchouka-r3845.htm",
+    "rating": "3,8/5, 29 avis",
+    "adapted": "Plus d'oeufs, poelee de legumes a la place d'aubergine et courgette, feta ajoutee."
+   },
+   "ingredients": [
+    "oeufs",
+    "tomate",
+    "poelee-legumes",
+    "fromage",
+    "pain-complet",
+    "huile-olive"
+   ]
+  },
+  {
+   "id": "sardines-grillees-riz",
+   "name": "Sardines grillees, salade de riz et tomates",
+   "slot": "plat",
+   "prepMin": 15,
+   "tags": [
+    "omega-3",
+    "poisson gras"
+   ],
+   "items": [
+    {
+     "k": "sardines",
+     "g": 150
+    },
+    {
+     "k": "riz",
+     "g": 70
+    },
+    {
+     "k": "tomate",
+     "g": 200
+    },
+    {
+     "k": "huile-olive",
+     "g": 10
+    }
+   ],
+   "extras": [
+    "1 citron"
+   ],
+   "steps": [
+    "Cuis le riz et laisse-le refroidir. Coupe les tomates.",
+    "Huile les sardines et grille-les 3 min par face (barbecue, gril du four ou poele bien chaude). En boite : egoutte-les.",
+    "Arrose de citron et sers avec la salade de riz et tomates."
+   ],
+   "tip": "Poisson gras : riche en omega-3. L'ANSES conseille un poisson gras par semaine.",
+   "source": {
+    "site": "750g",
+    "title": "Sardines au barbecue",
+    "url": "https://www.750g.com/sardines-au-barbecue-r38524.htm",
+    "rating": "4,6/5, 234 avis",
+    "adapted": "Quantites pour 1 personne, servies en plat avec une salade de riz comme le suggere la recette."
+   },
+   "ingredients": [
+    "sardines",
+    "riz",
+    "tomate",
+    "huile-olive"
+   ]
+  },
+  {
+   "id": "saumon-patate-douce-epinards",
+   "name": "Saumon, patate douce et epinards",
+   "slot": "plat",
+   "prepMin": 25,
+   "tags": [
+    "omega-3",
+    "poisson gras"
+   ],
+   "items": [
+    {
+     "k": "saumon",
+     "g": 150
+    },
+    {
+     "k": "patate-douce",
+     "g": 250
+    },
+    {
+     "k": "epinards",
+     "g": 150
+    },
+    {
+     "k": "huile-olive",
+     "g": 5
+    }
+   ],
+   "extras": [
+    "citron"
+   ],
+   "steps": [
+    "Cuis la patate douce en cubes au four (20 min a 200 degres) ou a la vapeur (12 min).",
+    "Fais tomber les epinards 2 min a la poele.",
+    "Cuis le saumon 4 min par face, peau dessous d'abord. Citron."
+   ],
+   "tip": "Poisson gras : omega-3. Le saumon surgele Picard se cuit sans decongeler (ajoute 3 min).",
+   "ingredients": [
+    "saumon",
+    "patate-douce",
+    "epinards",
+    "huile-olive"
+   ]
+  },
+  {
+   "id": "cabillaud-legumes-riz",
+   "name": "Cabillaud au four, legumes et riz",
+   "slot": "plat",
+   "prepMin": 25,
+   "tags": [
+    "poisson maigre",
+    "leger"
+   ],
+   "items": [
+    {
+     "k": "cabillaud",
+     "g": 200
+    },
+    {
+     "k": "riz",
+     "g": 80
+    },
+    {
+     "k": "poelee-legumes",
+     "g": 200
+    },
+    {
+     "k": "huile-olive",
+     "g": 10
+    }
+   ],
+   "extras": [
+    "1 citron",
+    "herbes (aneth, persil)"
+   ],
+   "steps": [
+    "Pose le cabillaud sur la poelee de legumes dans un plat (ou en papillote), filet d'huile, citron, herbes.",
+    "Enfourne 20 min a 200 degres (25 min si surgele).",
+    "Pendant ce temps, cuis le riz."
+   ],
+   "tip": "Poisson maigre : beaucoup de proteines pour tres peu de calories.",
+   "source": {
+    "site": "750g",
+    "title": "Dos de cabillaud et ses petits legumes",
+    "url": "https://www.750g.com/dos-de-cabillaud-et-ses-petits-legumes-r23845.htm",
+    "rating": "3,8/5, 132 avis",
+    "adapted": "Sauce a la creme et au beurre remplacee par huile d'olive et citron, poelee de legumes Picard."
+   },
+   "ingredients": [
+    "cabillaud",
+    "riz",
+    "poelee-legumes",
+    "huile-olive"
+   ]
+  },
+  {
+   "id": "saute-crevettes-legumes",
+   "name": "Saute de crevettes aux legumes et riz",
+   "slot": "plat",
+   "prepMin": 25,
+   "tags": [
+    "poisson maigre",
+    "wok"
+   ],
+   "items": [
+    {
+     "k": "crevettes",
+     "g": 200
+    },
+    {
+     "k": "riz",
+     "g": 80
+    },
+    {
+     "k": "brocoli",
+     "g": 150
+    },
+    {
+     "k": "poelee-legumes",
+     "g": 100
+    },
+    {
+     "k": "huile-olive",
+     "g": 5
+    }
+   ],
+   "extras": [
+    "2 c. a s. de sauce soja",
+    "1 gousse d'ail",
+    "1 morceau de gingembre"
+   ],
+   "steps": [
+    "Fais mariner les crevettes 10 min avec sauce soja, ail et gingembre.",
+    "Fais sauter les legumes a feu vif 5 min, reserve.",
+    "Saisis les crevettes avec la marinade 2 min, remets les legumes. Sers avec le riz."
+   ],
+   "tip": "Sauce soja salee : pas besoin d'ajouter de sel.",
+   "source": {
+    "site": "750g",
+    "title": "Saute de crevettes aux legumes",
+    "url": "https://www.750g.com/saute-de-crevettes-aux-legumes-r56058.htm",
+    "rating": "4,8/5, 16 avis",
+    "adapted": "Sans sauce d'huitre ni fecule, legumes Picard."
+   },
+   "ingredients": [
+    "crevettes",
+    "riz",
+    "brocoli",
+    "poelee-legumes",
+    "huile-olive"
+   ]
+  },
+  {
+   "id": "salade-thon-pois-chiches",
+   "name": "Salade thon, pois chiches et tomates",
+   "slot": "plat",
+   "prepMin": 10,
+   "tags": [
+    "sans-cuisson",
+    "nomade"
+   ],
+   "items": [
+    {
+     "k": "thon",
+     "g": 120
+    },
+    {
+     "k": "pois-chiches",
+     "g": 150
+    },
+    {
+     "k": "tomate",
+     "g": 150
+    },
+    {
+     "k": "pain-complet",
+     "g": 50
+    },
+    {
+     "k": "huile-olive",
+     "g": 10
+    }
+   ],
+   "extras": [
+    "1/2 oignon rouge",
+    "1 c. a s. de vinaigre de cidre"
+   ],
+   "steps": [
+    "Rince et egoutte les pois chiches, egoutte le thon.",
+    "Ajoute l'oignon emince et les tomates coupees.",
+    "Assaisonne : huile, vinaigre, sel, poivre. Pain a cote."
+   ],
+   "tip": "10 minutes, se prepare la veille pour le dejeuner au travail.",
+   "source": {
+    "site": "750g",
+    "title": "Salade de pois chiches et thon",
+    "url": "https://www.750g.com/salade-de-pois-chiches-r35919.htm",
+    "rating": "4,2/5, 42 avis",
+    "adapted": "Tomates et pain ajoutes, moins d'huile."
+   },
+   "ingredients": [
+    "thon",
+    "pois-chiches",
+    "tomate",
+    "pain-complet",
+    "huile-olive"
+   ]
+  },
+  {
+   "id": "omelette-epinards",
+   "name": "Omelette aux epinards et fromage",
+   "slot": "plat",
+   "prepMin": 15,
+   "tags": [
+    "rapide",
+    "vegetarien"
+   ],
+   "items": [
+    {
+     "k": "oeufs",
+     "g": 180
+    },
+    {
+     "k": "epinards",
+     "g": 150
+    },
+    {
+     "k": "fromage",
+     "g": 30
+    },
+    {
+     "k": "lait",
+     "g": 50
+    },
+    {
+     "k": "pain-complet",
+     "g": 70
+    },
+    {
+     "k": "huile-olive",
+     "g": 5
+    }
+   ],
+   "extras": [
+    "1/2 oignon rouge",
+    "1 c. a c. de moutarde"
+   ],
+   "steps": [
+    "Fais revenir l'oignon dans l'huile, ajoute les epinards jusqu'a ce qu'ils rendent leur eau.",
+    "Bats les oeufs avec le lait et la moutarde, verse sur les epinards, cuis 8 min a feu moyen.",
+    "Ajoute le fromage, plie l'omelette en deux. Pain a cote."
+   ],
+   "tip": "Les epinards surgeles Picard marchent tres bien : fais-les degeler dans la poele.",
+   "source": {
+    "site": "750g",
+    "title": "Omelette aux epinards",
+    "url": "https://www.750g.com/omelette-aux-epinards-r26411.htm",
+    "rating": "4,8/5, 16 avis",
+    "adapted": "Plus d'oeufs, sans farine de pois chiches, emmental a la place du parmesan et de la raclette."
+   },
+   "ingredients": [
+    "oeufs",
+    "epinards",
+    "fromage",
+    "lait",
+    "pain-complet",
+    "huile-olive"
+   ]
+  },
+  {
+   "id": "boulettes-boeuf-pates",
+   "name": "Boulettes de boeuf aux epices, pates et sauce tomate",
+   "slot": "plat",
+   "prepMin": 30,
+   "tags": [
+    "rassasiant",
+    "fer"
+   ],
+   "items": [
+    {
+     "k": "boeuf-hache",
+     "g": 150
+    },
+    {
+     "k": "pates",
+     "g": 80
+    },
+    {
+     "k": "tomate",
+     "g": 200
+    }
+   ],
+   "extras": [
+    "1 jaune d'oeuf",
+    "1/2 tranche de pain trempee dans 2 c. a s. de lait",
+    "1 echalote",
+    "cumin, coriandre, herbes fraiches"
+   ],
+   "steps": [
+    "Ecrase le pain trempe, melange-le avec le boeuf, l'echalote, le jaune, les epices et les herbes. Forme 6 boulettes.",
+    "Fais-les dorer 2 min, puis couvre et cuis 4 min a feu doux. Ajoute les tomates (ou un coulis) et laisse 5 min.",
+    "Cuis les pates et sers avec les boulettes et la sauce."
+   ],
+   "tip": "Double les quantites et congele la moitie des boulettes crues.",
+   "source": {
+    "site": "750g",
+    "title": "Boulettes de boeuf aux epices et aux herbes",
+    "url": "https://www.750g.com/boulettes-de-boeuf-aux-epices-et-aux-herbes-r32128.htm",
+    "rating": "3,7/5, 25 avis",
+    "adapted": "Boeuf 5 %, cuisson sans beurre, servies avec pates et sauce tomate."
+   },
+   "ingredients": [
+    "boeuf-hache",
+    "pates",
+    "tomate"
+   ]
+  },
+  {
+   "id": "bol-poulet-riz-brocoli",
+   "name": "Bol poulet, riz, brocoli",
+   "slot": "plat",
+   "prepMin": 20,
+   "tags": [
+    "post-effort",
+    "rassasiant"
+   ],
+   "items": [
+    {
+     "k": "poulet",
+     "g": 150
+    },
+    {
+     "k": "riz",
+     "g": 80
+    },
+    {
+     "k": "brocoli",
+     "g": 200
+    },
+    {
+     "k": "huile-olive",
+     "g": 10
+    }
+   ],
+   "extras": [],
+   "steps": [
+    "Cuis le riz. Poele le poulet en des avec un filet d'huile.",
+    "Brocoli a la vapeur 6-8 min.",
+    "Assemble, sel, poivre."
+   ],
+   "tip": "Le classique de la prise de muscle : simple, se prepare a l'avance.",
+   "ingredients": [
+    "poulet",
+    "riz",
+    "brocoli",
+    "huile-olive"
+   ]
+  },
+  {
+   "id": "pates-thon-tomate",
+   "name": "Pates thon-tomate",
+   "slot": "plat",
+   "prepMin": 15,
+   "tags": [
+    "rapide",
+    "glucides+"
+   ],
+   "image": "assets/recipes/pates-thon-tomate.jpg",
+   "items": [
+    {
+     "k": "pates",
+     "g": 90
+    },
+    {
+     "k": "thon",
+     "g": 120
+    },
+    {
+     "k": "tomate",
+     "g": 200
+    },
+    {
+     "k": "huile-olive",
+     "g": 10
+    }
+   ],
+   "extras": [
+    "1 gousse d'ail",
+    "basilic"
+   ],
+   "steps": [
+    "Cuis les pates.",
+    "Fais revenir l'ail dans l'huile, ajoute les tomates 5 min, puis le thon egoutte.",
+    "Melange avec les pates."
+   ],
+   "tip": "Ideal la veille d'une grosse seance ou d'un match.",
+   "ingredients": [
+    "pates",
+    "thon",
+    "tomate",
+    "huile-olive"
+   ]
+  },
+  {
+   "id": "omelette-fromage-pain",
+   "name": "Omelette fromage et pain complet",
+   "slot": "plat",
+   "prepMin": 10,
+   "tags": [
+    "rapide",
+    "post-effort"
+   ],
+   "items": [
+    {
+     "k": "oeufs",
+     "g": 180
+    },
+    {
+     "k": "fromage",
+     "g": 30
+    },
+    {
+     "k": "pain-complet",
+     "g": 80
+    },
+    {
+     "k": "tomate",
+     "g": 150
+    },
+    {
+     "k": "huile-olive",
+     "g": 5
+    }
+   ],
+   "extras": [],
+   "steps": [
+    "Bats les oeufs, cuis-les en omelette, ajoute le fromage.",
+    "Sers avec le pain toaste et la tomate."
+   ],
+   "tip": "Pret en 10 minutes.",
+   "ingredients": [
+    "oeufs",
+    "fromage",
+    "pain-complet",
+    "tomate",
+    "huile-olive"
+   ]
+  },
+  {
+   "id": "wrap-poulet-avocat",
+   "name": "Wrap poulet-avocat",
+   "slot": "plat",
+   "prepMin": 15,
+   "tags": [
+    "rapide",
+    "nomade"
+   ],
+   "items": [
+    {
+     "k": "poulet",
+     "g": 130
+    },
+    {
+     "k": "pain-complet",
+     "g": 80
+    },
+    {
+     "k": "avocat",
+     "g": 60
+    },
+    {
+     "k": "tomate",
+     "g": 100
+    },
+    {
+     "k": "pomme",
+     "g": 150
+    }
+   ],
+   "extras": [
+    "salade, citron"
+   ],
+   "steps": [
+    "Poele le poulet en lamelles.",
+    "Garnis le pain (ou une galette de ble complet) d'avocat ecrase, tomate et poulet.",
+    "Roule et serre. Une pomme en dessert."
+   ],
+   "tip": "A emporter au travail.",
+   "ingredients": [
+    "poulet",
+    "pain-complet",
+    "avocat",
+    "tomate",
+    "pomme"
+   ]
+  },
+  {
+   "id": "quinoa-pois-chiches",
+   "name": "Quinoa, pois chiches, epinards",
+   "slot": "plat",
+   "prepMin": 20,
+   "tags": [
+    "vegetarien",
+    "fibres"
+   ],
+   "image": "assets/recipes/quinoa-pois-chiches.jpg",
+   "items": [
+    {
+     "k": "pois-chiches",
+     "g": 200
+    },
+    {
+     "k": "quinoa",
+     "g": 60
+    },
+    {
+     "k": "epinards",
+     "g": 100
+    },
+    {
+     "k": "tomate",
+     "g": 100
+    },
+    {
+     "k": "fromage",
+     "g": 30
+    },
+    {
+     "k": "huile-olive",
+     "g": 10
+    }
+   ],
+   "extras": [
+    "citron",
+    "cumin"
+   ],
+   "steps": [
+    "Cuis le quinoa 12 min.",
+    "Fais dorer les pois chiches avec le cumin, ajoute les epinards 2 min.",
+    "Melange avec la tomate, le fromage, l'huile et le citron."
+   ],
+   "tip": "Version sans viande : le fromage complete les proteines.",
+   "ingredients": [
+    "pois-chiches",
+    "quinoa",
+    "epinards",
+    "tomate",
+    "fromage",
+    "huile-olive"
+   ]
+  },
+  {
+   "id": "oeufs-brouilles-patate-avocat",
+   "name": "Oeufs brouilles, patate douce, avocat",
+   "slot": "plat",
+   "prepMin": 20,
+   "tags": [
+    "post-effort",
+    "rassasiant"
+   ],
+   "image": "assets/recipes/oeufs-brouilles-patate-avocat.jpg",
+   "items": [
+    {
+     "k": "oeufs",
+     "g": 240
+    },
+    {
+     "k": "patate-douce",
+     "g": 200
+    },
+    {
+     "k": "avocat",
+     "g": 60
+    },
+    {
+     "k": "huile-olive",
+     "g": 5
+    }
+   ],
+   "extras": [],
+   "steps": [
+    "Cuis la patate douce en cubes (vapeur 12 min ou four 20 min).",
+    "Brouille les oeufs a feu doux.",
+    "Sers avec l'avocat en tranches."
+   ],
+   "tip": "Bon apres une seance du matin.",
+   "ingredients": [
+    "oeufs",
+    "patate-douce",
+    "avocat",
+    "huile-olive"
+   ]
+  },
+  {
+   "id": "lentilles-riz-oeuf",
+   "name": "Lentilles, riz et oeufs",
+   "slot": "plat",
+   "prepMin": 20,
+   "tags": [
+    "economique",
+    "fibres"
+   ],
+   "image": "assets/recipes/lentilles-riz-oeuf.jpg",
+   "items": [
+    {
+     "k": "lentilles",
+     "g": 200
+    },
+    {
+     "k": "oeufs",
+     "g": 120
+    },
+    {
+     "k": "riz",
+     "g": 60
+    },
+    {
+     "k": "tomate",
+     "g": 100
+    }
+   ],
+   "extras": [
+    "oignon, epices"
+   ],
+   "steps": [
+    "Cuis le riz, rechauffe les lentilles avec l'oignon.",
+    "Fais cuire les oeufs (au plat ou mollets).",
+    "Sers ensemble."
+   ],
+   "tip": "Un des repas les moins chers par gramme de proteines.",
+   "ingredients": [
+    "lentilles",
+    "oeufs",
+    "riz",
+    "tomate"
+   ]
+  },
+  {
+   "id": "riz-thon",
+   "name": "Riz au thon",
+   "slot": "plat",
+   "prepMin": 15,
+   "tags": [
+    "rapide",
+    "minimal"
+   ],
+   "items": [
+    {
+     "k": "thon",
+     "g": 120
+    },
+    {
+     "k": "riz",
+     "g": 80
+    },
+    {
+     "k": "haricots-verts",
+     "g": 150
+    },
+    {
+     "k": "huile-olive",
+     "g": 10
+    }
+   ],
+   "extras": [],
+   "steps": [
+    "Cuis le riz et les haricots verts.",
+    "Ajoute le thon egoutte et l'huile."
+   ],
+   "tip": "Le minimum vital, avec un legume.",
+   "ingredients": [
+    "thon",
+    "riz",
+    "haricots-verts",
+    "huile-olive"
+   ]
+  },
+  {
+   "id": "boules-energie-skyr",
+   "name": "Boules d'energie et skyr",
+   "slot": "collation",
+   "prepMin": 10,
+   "tags": [
+    "collation",
+    "a preparer a l'avance"
+   ],
+   "items": [
+    {
+     "k": "skyr",
+     "g": 150
+    },
+    {
+     "k": "flocons-avoine",
+     "g": 30
+    },
+    {
+     "k": "beurre-cacahuete",
+     "g": 15
+    },
+    {
+     "k": "miel",
+     "g": 10
+    }
+   ],
+   "extras": [
+    "vanille (option)"
+   ],
+   "steps": [
+    "Melange flocons, beurre de cacahuete et miel (prepare une dizaine de boules d'un coup).",
+    "Roule des boules dans la paume, mets-les 30 min au frigo.",
+    "Mange 2 boules avec un skyr."
+   ],
+   "tip": "Les boules seules sont surtout du sucre et du gras : le skyr apporte les proteines.",
+   "source": {
+    "site": "750g",
+    "title": "Petites boules d'energie",
+    "url": "https://www.750g.com/petites-boules-denergie-r78502.htm",
+    "rating": "4,2/5, 5 avis",
+    "adapted": "Sans chocolat ni noix de coco, moins de miel, skyr a cote."
+   },
+   "ingredients": [
+    "skyr",
+    "flocons-avoine",
+    "beurre-cacahuete",
+    "miel"
+   ]
+  },
+  {
+   "id": "yaourt-grec-noix-banane",
+   "name": "Yaourt grec, noix, banane",
+   "slot": "collation",
+   "prepMin": 3,
+   "tags": [
+    "rapide",
+    "sans-cuisson",
+    "collation"
+   ],
+   "items": [
+    {
+     "k": "yaourt-grec",
+     "g": 200
+    },
+    {
+     "k": "noix",
+     "g": 15
+    },
+    {
+     "k": "banane",
+     "g": 100
+    },
+    {
+     "k": "miel",
+     "g": 5
+    }
+   ],
+   "extras": [],
+   "steps": [
+    "Melange le tout dans un bol."
+   ],
+   "tip": "Collation de l'apres-midi.",
+   "ingredients": [
+    "yaourt-grec",
+    "noix",
+    "banane",
+    "miel"
+   ]
+  },
+  {
+   "id": "fromage-blanc-banane",
+   "name": "Fromage blanc et banane",
+   "slot": "collation",
+   "prepMin": 2,
+   "tags": [
+    "rapide",
+    "sans-cuisson",
+    "collation"
+   ],
+   "items": [
+    {
+     "k": "fromage-blanc",
+     "g": 250
+    },
+    {
+     "k": "banane",
+     "g": 120
+    },
+    {
+     "k": "noix",
+     "g": 15
+    },
+    {
+     "k": "miel",
+     "g": 5
+    }
+   ],
+   "extras": [],
+   "steps": [
+    "Fromage blanc, banane en rondelles, noix concassees, filet de miel."
+   ],
+   "tip": "Avant de dormir, le fromage blanc apporte des proteines lentes.",
+   "ingredients": [
+    "fromage-blanc",
+    "banane",
+    "noix",
+    "miel"
+   ]
+  },
+  {
+   "id": "toast-thon",
+   "name": "Toast au thon",
+   "slot": "collation",
+   "prepMin": 5,
+   "tags": [
+    "rapide",
+    "sans-cuisson"
+   ],
+   "items": [
+    {
+     "k": "thon",
+     "g": 80
+    },
+    {
+     "k": "pain-complet",
+     "g": 70
+    },
+    {
+     "k": "tomate",
+     "g": 100
+    },
+    {
+     "k": "huile-olive",
+     "g": 5
+    }
+   ],
+   "extras": [
+    "moutarde"
+   ],
+   "steps": [
+    "Toaste le pain, ecrase le thon avec un peu d'huile et de moutarde, tartine, tomate en rondelles."
+   ],
+   "tip": "Collation salee.",
+   "ingredients": [
+    "thon",
+    "pain-complet",
+    "tomate",
+    "huile-olive"
+   ]
+  },
+  {
+   "id": "avocado-toast-oeuf",
+   "name": "Avocado toast et oeufs",
+   "slot": "collation",
+   "prepMin": 10,
+   "tags": [
+    "rapide"
+   ],
+   "items": [
+    {
+     "k": "oeufs",
+     "g": 120
+    },
+    {
+     "k": "pain-complet",
+     "g": 70
+    },
+    {
+     "k": "avocat",
+     "g": 50
+    }
+   ],
+   "extras": [
+    "citron, piment"
+   ],
+   "steps": [
+    "Toaste le pain, ecrase l'avocat dessus.",
+    "Ajoute 2 oeufs au plat ou mollets."
+   ],
+   "tip": "Bon apres une seance du matin.",
+   "ingredients": [
+    "oeufs",
+    "pain-complet",
+    "avocat"
+   ]
+  },
+  {
+   "id": "omelette-nature",
+   "name": "Omelette jambon et tartine",
+   "slot": "collation",
+   "prepMin": 5,
+   "tags": [
+    "rapide",
+    "minimal"
+   ],
+   "items": [
+    {
+     "k": "oeufs",
+     "g": 120
+    },
+    {
+     "k": "jambon",
+     "g": 40
+    },
+    {
+     "k": "pain-complet",
+     "g": 35
+    },
+    {
+     "k": "huile-olive",
+     "g": 5
+    }
+   ],
+   "extras": [],
+   "steps": [
+    "Bats les oeufs, cuis 3 min, ajoute le jambon. Une tranche de pain complet a cote."
+   ],
+   "tip": "Collation salee rapide.",
+   "ingredients": [
+    "oeufs",
+    "jambon",
+    "pain-complet",
+    "huile-olive"
+   ]
+  },
+  {
+   "id": "banane-cacahuete",
+   "name": "Banane et beurre de cacahuete",
+   "slot": "collation",
+   "prepMin": 1,
+   "tags": [
+    "rapide",
+    "avant l'effort"
+   ],
+   "items": [
+    {
+     "k": "banane",
+     "g": 120
+    },
+    {
+     "k": "beurre-cacahuete",
+     "g": 20
+    }
+   ],
+   "extras": [],
+   "steps": [
+    "Tartine la banane de beurre de cacahuete."
+   ],
+   "tip": "Peu de proteines : plutot 1 h avant le sport, pour l'energie.",
+   "ingredients": [
+    "banane",
+    "beurre-cacahuete"
+   ]
+  }
+ ]
 }

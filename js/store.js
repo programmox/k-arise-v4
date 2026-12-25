@@ -65,6 +65,7 @@ const DEFAULT_STATE = {
     adjust: null        // ajustement calories applique : {phase, kcal, at}
   },
   meals: [],            // journal des repas : [{id, date, name, kcal, protein, carbs, fat, source}] recent -> ancien
+  activities: [],       // sport en plus du programme : [{id, date, type, label, min, kcal}] recent -> ancien (kcal = depense nette)
   photoDir: null,       // nom du dossier choisi (info seulement, photos hors localStorage)
   lastBackupAt: null,   // derniere date d'export JSON (pour le rappel de sauvegarde)
   createdAt: null,
@@ -226,6 +227,22 @@ function sanitizeMeal(m) {
   };
 }
 
+const ACTIVITIES_MAX = 400;
+function sanitizeActivity(a) {
+  if (!a || typeof a !== "object") return null;
+  const date = isoDate(a.date);
+  const type = strOr(a.type, "");
+  const min = numOr(a.min, 600);
+  if (!date || !/^[a-z-]{2,30}$/.test(type) || min == null || min < 1) return null;
+  return {
+    id: strOr(a.id, "").slice(0, 40) || date,
+    date, type,
+    label: strOr(a.label, type).trim().slice(0, 60) || type,
+    min: Math.round(min),
+    kcal: Math.round(numOr(a.kcal, 3000, 0))
+  };
+}
+
 function sanitizeExoState(raw) {
   const out = {};
   if (!raw || typeof raw !== "object") return out;
@@ -284,6 +301,8 @@ function mergeDefaults(saved) {
   s.body = sanitizeBody(saved.body);
   s.meals = (Array.isArray(saved.meals) ? saved.meals : []).map(sanitizeMeal).filter(Boolean)
     .sort((x, y) => y.date.localeCompare(x.date)).slice(0, MEALS_MAX);
+  s.activities = (Array.isArray(saved.activities) ? saved.activities : []).map(sanitizeActivity).filter(Boolean)
+    .sort((x, y) => y.date.localeCompare(x.date)).slice(0, ACTIVITIES_MAX);
   s.photoDir = strOr(saved.photoDir);
   s.lastBackupAt = isoDate(saved.lastBackupAt);
   s.createdAt = isoDate(saved.createdAt) || new Date().toISOString();
@@ -897,6 +916,32 @@ export function deleteMeal(id) {
   const n = s.meals.length;
   s.meals = s.meals.filter(m => m.id !== id);
   if (s.meals.length !== n) saveState();
+}
+
+// ---------- Sport en plus du programme ----------
+export function addActivity(data) {
+  const s = getState();
+  const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+  const act = sanitizeActivity(Object.assign({ date: new Date().toISOString(), id }, data));
+  if (!act) return null;
+  s.activities = [act].concat(s.activities).sort((x, y) => y.date.localeCompare(x.date)).slice(0, ACTIVITIES_MAX);
+  saveState();
+  return act;
+}
+
+export function deleteActivity(id) {
+  const s = getState();
+  const n = s.activities.length;
+  s.activities = s.activities.filter(a => a.id !== id);
+  if (s.activities.length !== n) saveState();
+}
+
+export function activitiesOn(key = dayKey()) {
+  return getState().activities.filter(a => dayKey(a.date) === key);
+}
+
+export function activityKcalOn(key = dayKey()) {
+  return activitiesOn(key).reduce((t, a) => t + a.kcal, 0);
 }
 
 // Prix corrige d'un produit (null = revenir a l'estimation)

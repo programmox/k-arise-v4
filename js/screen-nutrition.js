@@ -1,17 +1,19 @@
 // K-Arise - REPAS : journal du jour, recette composee avec le frigo, recettes de la base, objectifs
 import {
   getState, saveState, bodyNutritionPlan,
-  addMeal, deleteMeal, mealsOn, dayTotals, weekMeals, recentMeals, dayKey, setPrice
+  addMeal, deleteMeal, mealsOn, dayTotals, weekMeals, recentMeals, dayKey, setPrice,
+  addActivity, deleteActivity, activitiesOn, activityKcalOn
 } from "./store.js";
 import {
   loadRecipes, selectRecipes, computeNeeds, recipeVideoUrl, recipePhotoUrl, recipeImageUrl,
   INGREDIENTS, ingredientLabel, GOAL_LABELS, FOOD, composeFridgeMeals, mealTarget, portionLabel,
-  dayPlan, shoppingList
+  dayPlan, shoppingList, recipeTarget, ACTIVITIES, activityNetKcal, withActivity, parseMealText
 } from "./nutrition.js";
 import { app, esc, panel, toast, exoFigure } from "./ui.js";
 
 // Choix gardes le temps de la session (revenir sur l'ecran ne remet pas tout a zero)
-const ui = { mode: "repas", style: null, idea: 0, formOpen: false, variant: 0, variantDay: null, range: "jour", pantryOpen: null };
+const ui = { mode: "repas", style: null, idea: 0, formOpen: false, actOpen: false, variant: 0, variantDay: null, range: "jour", pantryOpen: null };
+
 
 const RAW = new Set(["poulet", "boeuf-hache", "saumon", "riz", "pates", "quinoa", "patate-douce", "flocons-avoine"]);
 const COOKED = new Set(["lentilles", "pois-chiches", "haricots-rouges"]);
@@ -38,7 +40,9 @@ export function renderNutrition() {
   const s = getState();
   const last = s.history[0] || null;
   const bodyPlan = bodyNutritionPlan();
-  const needs = computeNeeds(s.profile, last, bodyPlan);
+  const sportKcal = activityKcalOn();
+  const needs = withActivity(computeNeeds(s.profile, last, bodyPlan), sportKcal);
+  const rerender = () => { const y = window.scrollY; renderNutrition(); window.scrollTo(0, y); };
   const excluded = [];
   let selected = null;
 
@@ -68,8 +72,12 @@ export function renderNutrition() {
       ${tot.count ? `<div class="hint faint">Glucides ${n0(tot.carbs)} g &middot; lipides ${n0(tot.fat)} g (quand ils sont connus).</div>` : ""}
       <div class="mt12">${rows || `<div class="hint">Rien de note aujourd'hui. Ajoute un repas : recette du frigo, recette de la base ou saisie rapide.</div>`}</div>
       ${recentHtml}
+      ${sportHtml()}
       <button class="btn ghost mt12" id="nu-add-toggle" aria-expanded="${ui.formOpen}"><i class="ti ti-pencil-plus"></i> NOTER UN REPAS A LA MAIN</button>
       <div id="nu-add-form"${ui.formOpen ? "" : " hidden"}>
+        <label class="field" for="nu-f-paste">Coller l'analyse de Claude (option)</label>
+        <input type="text" id="nu-f-paste" placeholder="Ex. : Poulet riz | 720 kcal | 45 g P | 70 g G | 22 g L" />
+        <div class="hint faint">Envoie la photo de ton plat a Claude dans le chat, colle sa ligne ici : les champs se remplissent.</div>
         <label class="field" for="nu-f-name">Repas</label>
         <input type="text" id="nu-f-name" maxlength="80" placeholder="Ex. : sandwich poulet, resto..." />
         <div class="row gap12">
@@ -86,6 +94,32 @@ export function renderNutrition() {
       <div class="faint nu-cap mt16">PROTEINES SUR 7 JOURS &middot; ${hit}/7 A LA CIBLE</div>
       <div class="wk-strip">${days}</div>
     `);
+  }
+
+  // ---------- Sport en plus du programme ----------
+  function sportHtml() {
+    const acts = activitiesOn();
+    const kg = s.profile.weightKg || 75;
+    const rows = acts.map(a => `<div class="meal-row">
+        <div class="meal-main"><span class="white"><i class="ti ti-ball-football"></i> ${esc(a.label)}</span>
+          <span class="faint meal-meta">${a.min} min &middot; +${n0(a.kcal)} kcal a manger</span></div>
+        <button class="meal-del" data-act-del="${esc(a.id)}" aria-label="Supprimer ${esc(a.label)}"><i class="ti ti-x"></i></button>
+      </div>`).join("");
+    const opts = ACTIVITIES.map(a => `<option value="${a.key}">${esc(a.label)}</option>`).join("");
+    return `
+      <div class="faint nu-cap mt16">SPORT EN PLUS AUJOURD'HUI${sportKcal ? ` &middot; <span class="green">+${n0(sportKcal)} kcal ajoutees a ton objectif</span>` : ""}</div>
+      ${rows}
+      <button class="btn ghost mt8" id="nu-act-toggle" aria-expanded="${ui.actOpen}"><i class="ti ti-run"></i> NOTER DU SPORT EN PLUS</button>
+      <div id="nu-act-form"${ui.actOpen ? "" : " hidden"}>
+        <div class="row gap12">
+          <div style="flex:2"><label class="field" for="nu-act-type">Activite</label><select id="nu-act-type">${opts}</select></div>
+          <div style="flex:1"><label class="field" for="nu-act-min">Minutes</label><input type="number" id="nu-act-min" inputmode="numeric" min="1" max="600" value="60" /></div>
+        </div>
+        <div class="hint" id="nu-act-preview"></div>
+        <button class="btn green-btn mt8" id="nu-act-save"><i class="ti ti-check"></i> AJOUTER LE SPORT</button>
+        <div class="hint faint">Tes seances K-Arise sont deja comptees dans ton objectif : note ici seulement le sport en plus (futsal, velo...). Les calories en plus vont aux glucides, les proteines ne changent pas. Calcul : MET du Compendium des activites physiques x ${n0(kg)} kg x duree, moins la depense de repos.</div>
+        <div class="hint faint">Quelques pompes ou squats ? Note-les aussi dans <a href="#libre">SEANCE LIBRE</a> : tes series comptent alors pour ta progression.</div>
+      </div>`;
   }
 
   // ---------- Menu du jour + courses ----------
@@ -235,7 +269,7 @@ export function renderNutrition() {
       ? ` <span class="orange">&middot; remplace par ${esc(item.subs.map(su => ingredientLabel(su.replaceWith)).join(", "))} ?</span>` : "";
     return `<div class="recipe-row clickable" data-rid="${r.id}" role="button" tabindex="0">
       <span class="white">${esc(r.name)}</span>
-      <span class="recipe-row-meta">${right}${sub} &middot; ${r.protein}g prot</span>
+      <span class="recipe-row-meta">${right}${sub} &middot; ${item.scaled ? item.scaled.protein : r.protein}g prot</span>
     </div>`;
   }
 
@@ -252,6 +286,14 @@ export function renderNutrition() {
 
   function recipeCard(item) {
     const r = item.recipe;
+    const sc = item.scaled;
+    const mac = sc || r;
+    const tgt = sc ? recipeTarget(r, needs) : null;
+    const scaledList = sc ? `<ul class="nu-items">${sc.items.map(([k, g]) => {
+        const miss = item.missing.includes(k);
+        return `<li><span class="${miss ? "orange" : "white"}">${miss ? '<i class="ti ti-x"></i> ' : ""}${esc(ingLabel(k))}</span><span class="faint">${esc(portionLabel(k, g))}${FOOD[k].unit ? " &middot; " + g + " g" : ""}</span></li>`;
+      }).join("")}</ul>${(r.extras || []).length ? `<div class="hint faint">Plus : ${r.extras.map(esc).join(", ")}.</div>` : ""}` : "";
+    const src = r.source ? `<div class="hint faint mt8"><i class="ti ti-book"></i> D'apres <a href="${esc(r.source.url)}" target="_blank" rel="noopener">${esc(r.source.title)}</a> (${esc(r.source.site)}, ${esc(r.source.rating)}). Adapte : ${esc(r.source.adapted)}</div>` : "";
     const ings = r.ingredients.map(i => {
       const miss = item.missing.includes(i);
       return `<span class="chip ${miss ? "" : "on"}" style="cursor:default">${miss ? '<i class="ti ti-x"></i> ' : ""}${esc(ingredientLabel(i))}</span>`;
@@ -271,14 +313,15 @@ export function renderNutrition() {
         <a class="vid" href="${recipeVideoUrl(r)}" target="_blank" rel="noopener"><i class="ti ti-brand-youtube"></i> Recette en video</a>
         <a class="vid" href="${recipePhotoUrl(r)}" target="_blank" rel="noopener"><i class="ti ti-photo"></i> Photos du plat</a>
       </div>
-      <div class="nu-grid4">${metricCard("kcal", r.kcal, "")}${metricCard("Prot.", r.protein, "g")}${metricCard("Gluc.", r.carbs, "g")}${metricCard("Lip.", r.fat, "g")}</div>
-      <div class="faint nu-cap mt12">INGREDIENTS</div>
-      <div class="chips">${ings}</div>
+      <div class="nu-grid4">${metricCard("kcal", mac.kcal, "")}${metricCard("Prot.", mac.protein, "g")}${metricCard("Gluc.", mac.carbs, "g")}${metricCard("Lip.", mac.fat, "g")}</div>
+      <div class="faint nu-cap mt12">INGREDIENTS${tgt ? ` &middot; CALES SUR TON ${r.slot === "collation" ? "EN-CAS" : "REPAS"} (${tgt.protein} G DE PROTEINES, ${n0(tgt.kcal)} KCAL)` : ""}</div>
+      ${sc ? scaledList : `<div class="chips">${ings}</div>`}
       ${missWarn}${subs}
       <div class="faint nu-cap mt12">PREPARATION</div>
       <ol class="hint nu-steps">${r.steps.map(st => `<li>${esc(st)}</li>`).join("")}</ol>
       <div class="hint" style="color:var(--cyan-soft)"><i class="ti ti-bulb"></i> ${esc(r.tip)}</div>
-      <div class="faint nu-cap mt12">PORTION MANGEE</div>
+      ${src}
+      <div class="faint nu-cap mt12">PORTION MANGEE${sc ? " (1 = LES GRAMMES CI-DESSUS)" : ""}</div>
       <div class="seg" role="group" aria-label="Portion">${PORTIONS.map(p => `<button type="button" data-portion="${p}" aria-pressed="${p === 1}">${fmtPortion(p)}</button>`).join("")}</div>
       <div class="btn-row">
         <button class="btn green-btn" id="nu-eat"><i class="ti ti-check"></i> JE LA MANGE</button>
@@ -307,7 +350,8 @@ export function renderNutrition() {
     document.getElementById("nu-eat").addEventListener("click", () => {
       const r = main.recipe;
       const name = r.name + (portion !== 1 ? ` (x${String(portion).replace(".", ",")})` : "");
-      addMeal({ name, kcal: r.kcal * portion, protein: r.protein * portion, carbs: r.carbs * portion, fat: r.fat * portion, source: "recette" });
+      const mm = main.scaled || r;
+      addMeal({ name, kcal: mm.kcal * portion, protein: mm.protein * portion, carbs: mm.carbs * portion, fat: mm.fat * portion, source: "recette" });
       toast("Ajoute au journal : " + name);
       render();
     });
@@ -378,6 +422,39 @@ export function renderNutrition() {
       document.getElementById("nu-add-form").hidden = !ui.formOpen;
       e.currentTarget.setAttribute("aria-expanded", String(ui.formOpen));
       if (ui.formOpen) document.getElementById("nu-f-name").focus();
+    });
+    document.getElementById("nu-f-paste").addEventListener("input", e => {
+      const p = parseMealText(e.target.value);
+      const set = (id, v) => { if (v != null) document.getElementById(id).value = v; };
+      set("nu-f-name", p.name); set("nu-f-kcal", p.kcal); set("nu-f-p", p.protein); set("nu-f-c", p.carbs); set("nu-f-f", p.fat);
+    });
+    document.querySelectorAll("[data-act-del]").forEach(b => b.addEventListener("click", () => {
+      deleteActivity(b.dataset.actDel); rerender();
+    }));
+    const actPreview = () => {
+      const type = document.getElementById("nu-act-type").value;
+      const min = Number(document.getElementById("nu-act-min").value);
+      const k = activityNetKcal(type, min, s.profile.weightKg);
+      document.getElementById("nu-act-preview").textContent = k ? `Environ ${n0(k)} kcal depensees en plus : elles s'ajoutent a ton objectif du jour.` : "";
+    };
+    document.getElementById("nu-act-type").addEventListener("change", actPreview);
+    document.getElementById("nu-act-min").addEventListener("input", actPreview);
+    actPreview();
+    document.getElementById("nu-act-toggle").addEventListener("click", e => {
+      ui.actOpen = !ui.actOpen;
+      document.getElementById("nu-act-form").hidden = !ui.actOpen;
+      e.currentTarget.setAttribute("aria-expanded", String(ui.actOpen));
+    });
+    document.getElementById("nu-act-save").addEventListener("click", () => {
+      const type = document.getElementById("nu-act-type").value;
+      const min = Number(document.getElementById("nu-act-min").value);
+      if (!(min >= 1 && min <= 600)) { toast("Indique une duree entre 1 et 600 minutes."); return; }
+      const a = ACTIVITIES.find(x => x.key === type);
+      const act = addActivity({ type, label: a ? a.label : type, min, kcal: activityNetKcal(type, min, s.profile.weightKg) });
+      if (!act) { toast("Valeurs invalides."); return; }
+      ui.actOpen = false;
+      toast(`Ajoute : ${act.label}, +${n0(act.kcal)} kcal a manger aujourd'hui`);
+      rerender();
     });
     document.getElementById("nu-f-save").addEventListener("click", () => {
       const val = id => { const v = document.getElementById(id).value; return v === "" ? null : Number(v); };

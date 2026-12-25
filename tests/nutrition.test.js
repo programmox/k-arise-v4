@@ -174,3 +174,92 @@ test("prix : corriges, bornes, et remis a l'estimation", () => {
   assert.equal(store.getState().settings.prices.riz, 500);
   assert.equal(Object.prototype.hasOwnProperty.call(store.getState().settings.prices, "__proto__"), false);
 });
+
+// ---------- Recettes de la base (grammes recales) ----------
+import fs from "node:fs";
+const recipeData = JSON.parse(fs.readFileSync(new URL("../data/recipes.json", import.meta.url), "utf8"));
+const recipes = recipeData.recipes.map(nu.prepareRecipe);
+
+test("recettes : grammes connus, sources 750g reelles, etapes et astuce presentes", () => {
+  assert.ok(recipes.length >= 25);
+  const ids = new Set();
+  for (const r of recipes) {
+    assert.ok(!ids.has(r.id), "id en double " + r.id); ids.add(r.id);
+    assert.ok(["matin", "plat", "collation"].includes(r.slot), r.id);
+    assert.ok(r.base.length >= 2, r.id);
+    for (const [k, g] of r.base) { assert.ok(nu.FOOD[k], `${r.id} : ${k}`); assert.ok(g > 0); }
+    assert.deepEqual(r.ingredients, r.base.map(([k]) => k));
+    assert.ok(r.steps.length >= 1 && r.tip, r.id);
+    if (r.source) {
+      assert.match(r.source.url, /^https:\/\/www\.750g\.com\/[a-z0-9-]+-r\d+\.htm$/, r.id);
+      assert.ok(r.source.rating && r.source.adapted && r.source.title, r.id);
+    }
+  }
+  assert.ok(recipes.filter(r => r.source).length >= 12);
+});
+
+test("recettes : recalees sur la cible du repas (proteines, calories, 80 % par la vraie source)", () => {
+  const n = nu.computeNeeds({ weightKg: 75, heightCm: 180, age: 35, sex: "m", nutritionGoal: "prise-muscle" }, null);
+  for (const r of recipes) {
+    const t = nu.recipeTarget(r, n);
+    const sc = nu.scaleRecipe(r, t);
+    if (!sc.scaled) { assert.equal(r.id, "banane-cacahuete"); continue; } // pas de source de proteines : dose fixe
+    assert.ok(sc.protein >= t.protein * 0.9 && sc.protein <= t.protein * 1.6, `${r.id} prot ${sc.protein}/${t.protein}`);
+    assert.ok(Math.abs(sc.kcal - t.kcal) <= t.kcal * 0.25, `${r.id} kcal ${sc.kcal}/${t.kcal}`);
+    const protOf = role => sc.items.filter(([k]) => role(nu.FOOD[k].role)).reduce((p, [k, g]) => p + nu.FOOD[k].p * g / 100, 0);
+    const fromProt = protOf(x => x === "prot"), fixedProt = protOf(x => x !== "prot" && x !== "fec");
+    assert.ok(fromProt >= 0.8 * (t.protein - fixedProt) - 2, `${r.id} source ${fromProt.toFixed(0)}`);
+    for (const [k, g] of sc.items) {
+      const f = nu.FOOD[k];
+      if (f.max) assert.ok(g <= f.max, `${r.id} ${k} ${g}`);
+    }
+  }
+  // Plus gros besoin = plus grosses portions
+  const big = { daily: { kcal: 3400, protein: 170 } };
+  const r = recipes.find(x => x.id === "bol-poulet-riz-brocoli");
+  const small = nu.scaleRecipe(r, nu.recipeTarget(r, n)), large = nu.scaleRecipe(r, nu.recipeTarget(r, big));
+  assert.ok(large.items[0][1] > small.items[0][1] && large.kcal > small.kcal);
+});
+
+// ---------- Sport en plus du programme ----------
+test("sport : depense nette = (MET - 1) x kg x heures, ajoutee en glucides", () => {
+  assert.equal(nu.activityNetKcal("futsal", 60, 75), 510);       // (7,8 - 1) x 75
+  assert.equal(nu.activityNetKcal("marche", 30, 80), 100);       // (3,5 - 1) x 80 x 0,5
+  assert.equal(nu.activityNetKcal("inconnu", 60, 75), 0);
+  assert.equal(nu.activityNetKcal("futsal", 0, 75), 0);
+  const n = nu.computeNeeds({ weightKg: 75, heightCm: 180, age: 35, sex: "m" }, null);
+  const w = nu.withActivity(n, 500);
+  assert.equal(w.daily.kcal, n.daily.kcal + 500);
+  assert.equal(w.daily.carbs, n.daily.carbs + 125);
+  assert.equal(w.daily.protein, n.daily.protein);
+  assert.equal(nu.withActivity(n, 0), n);
+  for (const a of nu.ACTIVITIES) assert.ok(a.met >= 2 && a.met <= 12, a.key);
+});
+
+test("sport : journal du jour, bornes, survit au rechargement", () => {
+  const a = store.addActivity({ type: "futsal", label: "Futsal", min: 60, kcal: 510 });
+  store.addActivity({ type: "marche", label: "Marche", min: 30, kcal: 100 });
+  assert.equal(store.activitiesOn().length, 2);
+  assert.equal(store.activityKcalOn(), 610);
+  assert.equal(store.addActivity({ type: "Futsal!", min: 60, kcal: 10 }), null);
+  assert.equal(store.addActivity({ type: "futsal", min: 0, kcal: 10 }), null);
+  const big = store.addActivity({ type: "futsal", label: "x".repeat(200), min: 9999, kcal: 99999 });
+  assert.equal(big.min, 600); assert.equal(big.kcal, 3000); assert.equal(big.label.length, 60);
+  store.deleteActivity(big.id);
+  store.deleteActivity(a.id);
+  assert.equal(store.activityKcalOn(), 100);
+  const saved = JSON.parse(localStorage.getItem("karise_save_v4"));
+  assert.equal(saved.activities.length, 1);
+  saved.activities.push({ type: "<b>", min: 10, date: "nope" });
+  localStorage.setItem("karise_save_v4", JSON.stringify(saved));
+  store.loadState();
+  assert.equal(store.getState().activities.length, 1);
+});
+
+test("analyse collee : nom, kcal et macros lus, virgules francaises", () => {
+  assert.deepEqual(nu.parseMealText("Poulet curry, riz | 720 kcal | 45 g P | 70 g G | 22,5 g L"),
+    { name: "Poulet curry, riz", kcal: 720, protein: 45, carbs: 70, fat: 23 });
+  assert.deepEqual(nu.parseMealText("Pizza : 950 kcal, 38 g de proteines"),
+    { name: "Pizza", kcal: 950, protein: 38, carbs: null, fat: null });
+  assert.equal(nu.parseMealText("").name, null);
+});

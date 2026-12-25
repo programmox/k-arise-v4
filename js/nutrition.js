@@ -43,7 +43,8 @@ export const INGREDIENTS = [
   { key: "huile-olive", label: "Huile d'olive", cat: "Extras" },
   { key: "beurre-cacahuete", label: "Beurre de cacahuete", cat: "Extras" },
   { key: "miel", label: "Miel", cat: "Extras" },
-  { key: "noix", label: "Noix", cat: "Extras" }
+  { key: "noix", label: "Noix", cat: "Extras" },
+  { key: "lait-coco", label: "Lait de coco", cat: "Extras" }
 ];
 
 const ING_LABEL = Object.fromEntries(INGREDIENTS.map(i => [i.key, i.label]));
@@ -76,7 +77,9 @@ export async function loadRecipes() {
   if (RECIPES) return RECIPES;
   const res = await fetch("data/recipes.json");
   if (!res.ok) throw new Error("Impossible de charger les recettes.");
-  RECIPES = await res.json();
+  const data = await res.json();
+  data.recipes = (data.recipes || []).map(prepareRecipe);
+  RECIPES = data;
   return RECIPES;
 }
 
@@ -189,10 +192,12 @@ export function selectRecipes({ needs, pantry, excludeIds = [] }) {
     .filter(r => !excludeIds.includes(r.id))
     .map(r => {
       const ev = evaluate(r, pantry);
-      const proteinScore = 1 - Math.min(1, Math.abs(r.protein - target * 1.6) / 40); // repas ~1.6x la dose mini
+      const sc = r.base ? scaleRecipe(r, recipeTarget(r, needs)) : null;
+      const prot = sc ? sc.protein : r.protein;
+      const proteinScore = 1 - Math.min(1, Math.abs(prot - target * 1.6) / 40); // repas ~1.6x la dose mini
       // Realisables d'abord, puis le plus complet, puis l'adequation proteique.
       const score = (ev.makeable ? 5 : 0) + ev.ratio * 3 + proteinScore;
-      return { recipe: r, missing: ev.missing, makeable: ev.makeable, ratio: ev.ratio,
+      return { recipe: r, scaled: sc, missing: ev.missing, makeable: ev.makeable, ratio: ev.ratio,
                total: ev.total, suggested: ev.suggested, score,
                subs: ev.missing.length ? suggestSubs(ev.missing, pantry || []) : [] };
     })
@@ -238,6 +243,7 @@ export const FOOD = {
   "beurre-cacahuete":{ kcal: 600, p: 25,  c: 15, f: 50,  role: "gras", style: "sucre", g: 15 },
   "noix":            { kcal: 680, p: 15,  c: 7,  f: 65,  role: "gras", style: "sucre", g: 20 },
   "miel":            { kcal: 320, p: 0.3, c: 80, f: 0,   role: "sucre", style: "sucre", g: 10 },
+  "lait-coco":       { kcal: 180, p: 1.5, c: 3,  f: 18,  role: "gras", style: "sale", g: 50 },
   "jambon":          { kcal: 110, p: 20,  c: 1,  f: 3,   role: "prot", style: "sale", min: 40, max: 200, unit: { g: 40, one: "tranche", many: "tranches" } },
   "sardines":        { kcal: 210, p: 24,  c: 0,  f: 13,  role: "prot", style: "sale", min: 50, max: 200, cook: "Egoutte les sardines." },
   "cabillaud":       { kcal: 80,  p: 18,  c: 0,  f: 0.7, role: "prot", style: "sale", min: 100, max: 300, cook: "Cuis le cabillaud 10 a 12 min au four a 200 degres ou 4 min par face a la poele (sans le decongeler si c'est du Picard : ajoute 3 min)." },
@@ -304,7 +310,8 @@ export const SHOP = {
   "huile-olive":      { store: "Leclerc", pack: "1 L (920 g)", g: 920, price: 8.5 },
   "beurre-cacahuete": { store: "Leclerc", pack: "350 g", g: 350, price: 2.6 },
   "noix":             { store: "Leclerc", pack: "cerneaux 200 g", g: 200, price: 3.2 },
-  "miel":             { store: "Leclerc", pack: "500 g", g: 500, price: 4.5 }
+  "miel":             { store: "Leclerc", pack: "500 g", g: 500, price: 4.5 },
+  "lait-coco":        { store: "Leclerc", pack: "brique 20 cl", g: 200, price: 1.3 }
 };
 
 const macrosOf = (key, g) => {
@@ -355,6 +362,90 @@ function sizeCombo(prot, fec, fixed, target) {
 }
 
 const roundTotals = t => ({ kcal: Math.round(t.kcal / 10) * 10, protein: Math.round(t.protein), carbs: Math.round(t.carbs), fat: Math.round(t.fat), fiber: Math.round(t.fiber) });
+
+// ---------- Recettes de la base : grammes recales sur la cible du repas ----------
+// Une recette porte des grammes pour une portion de base (items). Les sources de proteines
+// sont multipliees ensemble pour atteindre la cible de proteines (au moins 80 % venant d'elles),
+// les feculents ensemble pour completer les calories ; legumes, fruits et matieres grasses
+// restent a leur dose de base. Meme logique que les repas du frigo.
+const sumItems = list => list.reduce((m, [k, g]) => addM(m, macrosOf(k, g)), ZERO);
+
+export function prepareRecipe(r) {
+  if (!Array.isArray(r.items) || !r.items.length) return r;
+  const items = r.items.filter(it => it && FOOD[it.k] && it.g > 0).map(it => [it.k, it.g]);
+  const t = roundTotals(sumItems(items));
+  return Object.assign({}, r, { base: items, ingredients: items.map(([k]) => k),
+    kcal: t.kcal, protein: t.protein, carbs: t.carbs, fat: t.fat, fiber: t.fiber });
+}
+
+export function recipeTarget(r, needs) {
+  return needs ? mealTarget(needs, r.slot === "collation" ? "collation" : "repas") : null;
+}
+
+export function scaleRecipe(r, target) {
+  const base = r.base || [];
+  const total = items => Object.assign({ items }, roundTotals(sumItems(items)));
+  const prot = base.filter(([k]) => FOOD[k].role === "prot");
+  if (!target || !prot.length) return Object.assign(total(base), { scaled: false });
+  const fec = base.filter(([k]) => FOOD[k].role === "fec");
+  const F = sumItems(base.filter(([k]) => !["prot", "fec"].includes(FOOD[k].role)));
+  const A = sumItems(prot), B = sumItems(fec);
+  const P = Math.max(1, target.protein - F.protein), K = target.kcal - F.kcal;
+  let fp, ff = 1;
+  if (fec.length) {
+    const det = A.protein * B.kcal - B.protein * A.kcal;
+    fp = det ? (P * B.kcal - B.protein * K) / det : P / A.protein;
+    fp = clamp(Math.max(fp, 0.8 * P / A.protein), 0.5, 2.5);
+    ff = clamp((K - fp * A.kcal) / B.kcal, 0.4, 1.8); // au-dela, la portion de feculent devient irrealiste
+  } else {
+    fp = clamp(P / A.protein, 0.5, 2.5);
+  }
+  const items = base.map(([k, g]) => {
+    const role = FOOD[k].role;
+    const m = role === "prot" ? fp : role === "fec" ? ff : 1;
+    return [k, m === 1 ? g : roundPortion(k, g * m)];
+  });
+  return Object.assign(total(items), { scaled: true });
+}
+
+// ---------- Sport en plus du programme ----------
+// MET : Compendium of Physical Activities (Ainsworth 2011, mis a jour en 2024 par Herrmann et al. ;
+// futsal et calisthenics verifies dans la version 2024). Depense nette ajoutee a la
+// journee = (MET - 1) x kg x heures : le "1" est la depense de repos, deja comptee dans le
+// metabolisme de base. Les seances K-Arise sont deja dans le facteur d'activite 1,5 : on n'ajoute
+// que le sport en plus (futsal, velo...).
+export const ACTIVITIES = [
+  { key: "futsal", label: "Futsal", met: 7.8 },
+  { key: "foot-loisir", label: "Foot entre amis", met: 7.0 },
+  { key: "foot-match", label: "Foot en match", met: 10.0 },
+  { key: "basket", label: "Basket", met: 6.5 },
+  { key: "tennis-padel", label: "Tennis / padel", met: 7.3 },
+  { key: "footing", label: "Footing (8 km/h)", met: 8.3 },
+  { key: "velo", label: "Velo (15-19 km/h)", met: 6.8 },
+  { key: "natation", label: "Natation (tranquille)", met: 6.0 },
+  { key: "marche", label: "Marche", met: 3.5 },
+  { key: "marche-rapide", label: "Marche rapide", met: 4.3 },
+  { key: "calisthenics", label: "Pompes, squats... (tranquille)", met: 3.8 },
+  { key: "circuit", label: "Circuit intense (burpees, pompes...)", met: 7.5 },
+  { key: "muscu-salle", label: "Muscu en salle", met: 3.5 },
+  { key: "yoga", label: "Yoga / etirements", met: 2.5 }
+];
+export function activityLabel(key) { const a = ACTIVITIES.find(x => x.key === key); return a ? a.label : key; }
+export function activityNetKcal(key, minutes, kg) {
+  const a = ACTIVITIES.find(x => x.key === key);
+  if (!a || !(minutes > 0)) return 0;
+  return Math.round((a.met - 1) * (kg || 75) * minutes / 60 / 10) * 10;
+}
+// Ajoute le sport du jour aux besoins : calories en plus (en glucides, le carburant de l'effort),
+// proteines inchangees (elles dependent du poids, pas de la depense).
+export function withActivity(needs, extraKcal) {
+  if (!needs || !(extraKcal > 0)) return needs;
+  const daily = Object.assign({}, needs.daily, {
+    kcal: needs.daily.kcal + extraKcal,
+    carbs: Math.round((needs.daily.carbs || 0) + extraKcal / 4)
+  });
+  return Object.assign({}, needs, { daily, extraKcal });
+}
 
 const capWord = s => s.charAt(0).toUpperCase() + s.slice(1);
 function mealName(items, style) {
@@ -532,4 +623,22 @@ export function shoppingList(plans, pantry = [], prices = {}) {
     return { key, label: ingredientLabel(key), store: sh.store, pack: sh.pack, needG: Math.round(g), home, packs, price, cost: packs * price };
   }).sort((a, b) => a.store.localeCompare(b.store) || a.label.localeCompare(b.label));
   return { lines, costEaten: Math.round(costEaten * 100) / 100, costToBuy: Math.round(costToBuy * 100) / 100 };
+}
+
+// Lit une analyse collee depuis le chat (ex. "Poulet curry riz | 720 kcal | 45 g P | 70 g G | 22 g L").
+// Retourne les champs trouves ; ceux qui manquent restent vides.
+export function parseMealText(txt) {
+  const raw = String(txt || "");
+  const t = raw.replace(/(\d),(\d)/g, "$1.$2"); // 12,5 g -> 12.5 g
+  const num = re => { const m = t.match(re); return m ? Math.round(Number(m[1])) : null; };
+  const name = raw.split(/[|:\n]/)[0].replace(/\d+(\.\d+)?\s*kcal.*/i, "").trim().slice(0, 80);
+  // "45 g P" ou "45 g de proteines" : la lettre seule doit suivre le "g" (sinon "45 g" serait lu comme G)
+  const macro = (letter, word) => num(new RegExp(`(\\d+(?:\\.\\d+)?)\\s*(?:g\\s*(?:de\\s*)?(?:${letter}\\b|${word})|${word})`, "i"));
+  return {
+    name: name || null,
+    kcal: num(/(\d+(?:\.\d+)?)\s*kcal/i),
+    protein: macro("P", "prot"),
+    carbs: macro("G", "gluc"),
+    fat: macro("L", "lip")
+  };
 }
