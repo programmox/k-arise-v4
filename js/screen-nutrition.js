@@ -1,15 +1,37 @@
-// K-Arise - NUTRITION (recuperation : besoins post-effort, objectifs jour, recette filtrable)
-import { getState, saveState, bodyNutritionPlan } from "./store.js";
+// K-Arise - REPAS : journal du jour, recette composee avec le frigo, recettes de la base, objectifs
+import {
+  getState, saveState, bodyNutritionPlan,
+  addMeal, deleteMeal, mealsOn, dayTotals, weekMeals, recentMeals, dayKey, setPrice
+} from "./store.js";
 import {
   loadRecipes, selectRecipes, computeNeeds, recipeVideoUrl, recipePhotoUrl, recipeImageUrl,
-  INGREDIENTS, ingredientLabel, GOAL_LABELS
+  INGREDIENTS, ingredientLabel, GOAL_LABELS, FOOD, composeFridgeMeals, mealTarget, portionLabel,
+  dayPlan, shoppingList
 } from "./nutrition.js";
 import { app, esc, panel, toast, exoFigure } from "./ui.js";
 
+// Choix gardes le temps de la session (revenir sur l'ecran ne remet pas tout a zero)
+const ui = { mode: "repas", style: null, idea: 0, formOpen: false, variant: 0, variantDay: null, range: "jour", pantryOpen: null };
+
+const RAW = new Set(["poulet", "boeuf-hache", "saumon", "riz", "pates", "quinoa", "patate-douce", "flocons-avoine"]);
+const COOKED = new Set(["lentilles", "pois-chiches", "haricots-rouges"]);
+const PORTIONS = [0.5, 1, 1.5, 2];
+const fmtPortion = p => (p === 0.5 ? "&frac12;" : p === 1.5 ? "1&frac12;" : String(p));
+const n0 = v => Math.round(v).toLocaleString("fr-FR");
+const eur = v => v.toLocaleString("fr-FR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + " \u20ac";
+const ingLabel = k => ingredientLabel(k) + (RAW.has(k) ? " (cru)" : COOKED.has(k) ? " (cuit)" : "");
+const itemsList = items => items.map(([k, g]) => `<li><span class="white">${esc(ingLabel(k))}</span><span class="faint">${esc(portionLabel(k, g))}${FOOD[k].unit ? " &middot; " + g + " g" : ""}</span></li>`).join("");
+
 function metricCard(label, value, unit) {
-  return `<div style="background:rgba(10,28,48,0.5);border:1px solid var(--line);border-radius:6px;padding:10px 12px;text-align:center">
-    <div class="white" style="font-size:20px">${value}<span class="faint" style="font-size:11px"> ${esc(unit)}</span></div>
-    <div class="faint" style="font-size:10px;letter-spacing:1px;margin-top:2px">${esc(label)}</div></div>`;
+  return `<div class="nu-metric"><div class="white nu-metric-v">${value}<span class="faint"> ${esc(unit)}</span></div>
+    <div class="faint nu-metric-l">${esc(label)}</div></div>`;
+}
+
+function meter(label, got, target, unit) {
+  const pct = target ? Math.min(100, got / target * 100) : 0;
+  const done = target && got >= target * 0.95;
+  return `<div class="bar-label mt12"><span>${esc(label)}</span><span class="${done ? "green" : ""}">${n0(got)} / ${n0(target)} ${esc(unit)}</span></div>
+    <div class="bar ${done ? "green" : "amber"}"><span style="width:${pct.toFixed(0)}%"></span></div>`;
 }
 
 export function renderNutrition() {
@@ -18,80 +40,192 @@ export function renderNutrition() {
   const bodyPlan = bodyNutritionPlan();
   const needs = computeNeeds(s.profile, last, bodyPlan);
   const excluded = [];
-
-  const goalOptions = Object.entries(GOAL_LABELS).map(([k, v]) =>
-    `<option value="${k}" ${s.profile.nutritionGoal === k ? "selected" : ""}>${esc(v)}</option>`).join("");
-
-  const lastTxt = last
-    ? `Derniere quete : ${new Date(last.date).toLocaleDateString("fr-FR", { weekday: "short", day: "numeric", month: "short" })} (${last.type === "run" && last.run ? last.run.distanceKm + " km" : last.exercises.length + " exos"}, ${last.durationMin} min)`
-    : "Aucune quete enregistree pour l'instant : objectifs calcules sur ton profil.";
-
-  // inventaire cuisine groupe par categorie
-  const cats = {};
-  INGREDIENTS.forEach(i => { (cats[i.cat] = cats[i.cat] || []).push(i); });
-  const pantryHtml = Object.entries(cats).map(([cat, items]) =>
-    `<div class="faint" style="font-size:10px;letter-spacing:1px;margin:10px 0 6px">${esc(cat.toUpperCase())}</div>
-     <div class="chips">${items.map(i => `<span class="chip ${s.pantry.includes(i.key) ? "on" : ""}" data-ing="${i.key}">${esc(i.label)}</span>`).join("")}</div>`
-  ).join("");
-
-  app().innerHTML =
-    panel(`
-      <div class="center mb16"><div class="title-box" style="letter-spacing:3px">RECUP &amp; REPAS</div></div>
-      <div class="hint mb12">${esc(lastTxt)}</div>
-
-      <div class="section-label"><i class="ti ti-flame"></i> A VISER DANS LE REPAS POST-EFFORT</div>
-      <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin:8px 0 14px">
-        ${metricCard("Proteines", needs.post.protein, "g")}
-        ${metricCard("Glucides", needs.post.carbs, "g")}
-        ${metricCard("Energie", needs.post.kcal, "kcal")}
-      </div>
-
-      <div class="section-label"><i class="ti ti-target"></i> OBJECTIFS SUR LA JOURNEE</div>
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:8px 0 6px">
-        ${metricCard("Energie", needs.daily.kcal, "kcal")}
-        ${metricCard("Proteines", needs.daily.protein, "g")}
-        ${metricCard("Glucides", needs.daily.carbs, "g")}
-        ${metricCard("Lipides", needs.daily.fat, "g")}
-      </div>
-      <div class="row gap12 mt8" style="align-items:flex-end">
-        <div style="flex:1">${metricCard("Hydratation", (needs.daily.water / 1000).toFixed(1), "L")}</div>
-        <div style="flex:1">
-          <label class="field">Objectif nutrition</label>
-          ${bodyPlan
-            ? `<a class="btn ghost small" href="#corps" style="margin:0">${esc(bodyPlan.label)}</a>`
-            : `<select id="nu-goal">${goalOptions}</select>`}
-        </div>
-      </div>
-      <div class="hint faint mt12"><i class="ti ti-book"></i> ${esc(needs.basis)} Le total journalier prime sur le timing exact.</div>
-    `) +
-    `<div id="nutri-recipe">${panel('<div class="hint faint">Chargement des recettes...</div>')}</div>` +
-    `<div id="recipe-list"></div>` +
-    panel(`
-      <div class="section-label"><i class="ti ti-fridge"></i> CE QUE J'AI CHEZ MOI</div>
-      <div class="hint mb8">Coche tes ingredients. Le Systeme ne propose alors que des recettes realisables, et te suggere des remplacements pour celles qui manquent.</div>
-      <div id="nu-pantry">${pantryHtml}</div>
-    `);
-
-  // objectif nutrition -> recalcul
-  document.getElementById("nu-goal")?.addEventListener("change", e => {
-    s.profile.nutritionGoal = e.target.value;
-    saveState();
-    renderNutrition();
-  });
-
-  // inventaire -> sauvegarde + rafraichit la recette
-  document.querySelectorAll("#nu-pantry .chip").forEach(chip =>
-    chip.addEventListener("click", () => {
-      chip.classList.toggle("on");
-      s.pantry = [...document.querySelectorAll("#nu-pantry .chip.on")].map(c => c.dataset.ing);
-      saveState();
-      excluded.length = 0;
-      selected = null;
-      refreshRecipe();
-    }));
-
   let selected = null;
 
+  // ---------- Journal du jour ----------
+  function journalHtml() {
+    const today = mealsOn();
+    const tot = dayTotals();
+    const rows = today.map(m => `<div class="meal-row">
+        <div class="meal-main"><span class="white">${esc(m.name)}</span>
+          <span class="faint meal-meta">${new Date(m.date).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })} &middot; ${n0(m.kcal)} kcal &middot; ${m.protein} g prot</span></div>
+        <button class="meal-del" data-del="${esc(m.id)}" aria-label="Supprimer ${esc(m.name)}"><i class="ti ti-x"></i></button>
+      </div>`).join("");
+    const recent = recentMeals(6).filter(r => !today.some(t => t.name === r.name));
+    const recentHtml = recent.length ? `<div class="faint nu-cap mt12">ENCORE UNE FOIS ?</div>
+      <div class="chips">${recent.map((r, i) => `<button type="button" class="chip" data-recent="${i}"><i class="ti ti-plus"></i> ${esc(r.name)} <span class="faint">${n0(r.kcal)} kcal</span></button>`).join("")}</div>` : "";
+    const week = weekMeals();
+    const hit = week.filter(d => d.protein >= needs.daily.protein * 0.95).length;
+    const days = week.map(d => {
+      const h = Math.min(100, d.protein / Math.max(1, needs.daily.protein) * 100);
+      const lbl = d.date.toLocaleDateString("fr-FR", { weekday: "narrow" });
+      return `<div class="wk-day" title="${esc(d.date.toLocaleDateString("fr-FR"))} : ${d.protein} g"><div class="wk-col"><span class="${h >= 95 ? "ok" : ""}" style="height:${h.toFixed(0)}%"></span></div><div class="faint">${esc(lbl)}</div></div>`;
+    }).join("");
+    return panel(`
+      <div class="section-label"><i class="ti ti-notebook"></i> AUJOURD'HUI</div>
+      ${meter("PROTEINES", tot.protein, needs.daily.protein, "g")}
+      ${meter("CALORIES", tot.kcal, needs.daily.kcal, "kcal")}
+      ${tot.count ? `<div class="hint faint">Glucides ${n0(tot.carbs)} g &middot; lipides ${n0(tot.fat)} g (quand ils sont connus).</div>` : ""}
+      <div class="mt12">${rows || `<div class="hint">Rien de note aujourd'hui. Ajoute un repas : recette du frigo, recette de la base ou saisie rapide.</div>`}</div>
+      ${recentHtml}
+      <button class="btn ghost mt12" id="nu-add-toggle" aria-expanded="${ui.formOpen}"><i class="ti ti-pencil-plus"></i> NOTER UN REPAS A LA MAIN</button>
+      <div id="nu-add-form"${ui.formOpen ? "" : " hidden"}>
+        <label class="field" for="nu-f-name">Repas</label>
+        <input type="text" id="nu-f-name" maxlength="80" placeholder="Ex. : sandwich poulet, resto..." />
+        <div class="row gap12">
+          <div style="flex:1"><label class="field" for="nu-f-kcal">Calories</label><input type="number" id="nu-f-kcal" inputmode="numeric" min="0" /></div>
+          <div style="flex:1"><label class="field" for="nu-f-p">Proteines (g)</label><input type="number" id="nu-f-p" inputmode="numeric" min="0" /></div>
+        </div>
+        <div class="row gap12">
+          <div style="flex:1"><label class="field" for="nu-f-c">Glucides (g, option)</label><input type="number" id="nu-f-c" inputmode="numeric" min="0" /></div>
+          <div style="flex:1"><label class="field" for="nu-f-f">Lipides (g, option)</label><input type="number" id="nu-f-f" inputmode="numeric" min="0" /></div>
+        </div>
+        <button class="btn green-btn mt12" id="nu-f-save"><i class="ti ti-check"></i> AJOUTER AU JOURNAL</button>
+        <div class="hint faint">Les valeurs sont souvent sur l'emballage (pour 100 g : multiplie par le poids mange).</div>
+      </div>
+      <div class="faint nu-cap mt16">PROTEINES SUR 7 JOURS &middot; ${hit}/7 A LA CIBLE</div>
+      <div class="wk-strip">${days}</div>
+    `);
+  }
+
+  // ---------- Menu du jour + courses ----------
+  const today = dayKey();
+  if (ui.variantDay !== today) { ui.variant = 0; ui.variantDay = today; }
+  const plan = () => dayPlan({ needs, pantry: s.pantry, dayKey: today, variant: ui.variant });
+
+  function menuHtml() {
+    const p = plan();
+    const weekPlans = ui.range === "semaine"
+      ? [p].concat([1, 2, 3, 4, 5, 6].map(i => { const d = new Date(); d.setHours(12, 0, 0, 0); d.setDate(d.getDate() + i);
+          return dayPlan({ needs, pantry: s.pantry, dayKey: dayKey(d) }); }))
+      : [p];
+    const shop = shoppingList(weekPlans, s.pantry, s.settings.prices);
+    const dayCost = shoppingList([p], s.pantry, s.settings.prices).costEaten;
+    const meals = p.meals.map((m, i) => `<details class="nu-day-meal">
+        <summary><span class="nu-slot">${esc(m.label.toUpperCase())}</span><span class="white">${esc(m.name)}</span>
+          <span class="faint meal-meta">${n0(m.kcal)} kcal &middot; ${m.protein} g prot</span></summary>
+        <ul class="nu-items">${itemsList(m.items)}</ul>
+        <ol class="hint nu-steps">${m.steps.map(st => `<li>${esc(st)}</li>`).join("")}</ol>
+        <button class="btn ghost small mt8" data-plan-eat="${i}"><i class="ti ti-check"></i> JE LE MANGE</button>
+      </details>`).join("");
+    const toBuy = shop.lines.filter(l => !l.home);
+    const byStore = {};
+    toBuy.forEach(l => { (byStore[l.store] = byStore[l.store] || []).push(l); });
+    const shopHtml = Object.keys(byStore).length
+      ? Object.entries(byStore).map(([store, lines]) => `<div class="faint nu-cap">${esc(store.toUpperCase())} &middot; ${eur(lines.reduce((t, l) => t + l.cost, 0))}</div>
+          ${lines.map(l => `<div class="shop-row"><span class="white">${esc(l.label)}</span><span class="faint">${l.packs} x ${esc(l.pack)}</span><span class="shop-cost">${eur(l.cost)}</span></div>`).join("")}`).join("")
+      : `<div class="hint green">Tout est deja chez toi.</div>`;
+    // Deja chez soi : on montre la quantite utile pour verifier le stock (huile : toujours supposee la)
+    const home = shop.lines.filter(l => l.home && l.key !== "huile-olive" && l.key !== "miel")
+      .map(l => `${esc(l.label)} (${esc(portionLabel(l.key, l.needG))})`).join(", ");
+    const priceRows = shop.lines.map(l => `<div class="shop-row"><label class="white" for="pr-${l.key}">${esc(l.label)}</label><span class="faint">${esc(l.pack)}</span>
+        <input type="number" id="pr-${l.key}" data-price="${l.key}" inputmode="decimal" step="0.01" min="0" value="${l.price}" aria-label="Prix ${esc(l.label)} en euros" /></div>`).join("");
+    const t = p.totals;
+    return panel(`
+      <div class="section-label"><i class="ti ti-calendar-event"></i> MENU DU JOUR &middot; ${esc(new Date().toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long" }).toUpperCase())}</div>
+      <div class="hint mb8">4 repas cales sur ta cible, avec des produits Picard et Leclerc, en priorite ce que tu as deja.${p.fishDay ? ` Jour poisson ${p.fishDay} (2 fois par semaine, dont un gras).` : ""}</div>
+      <div class="nu-grid4">${metricCard("kcal", n0(t.kcal), "/" + n0(needs.daily.kcal))}${metricCard("Prot.", t.protein, "/" + needs.daily.protein + " g")}${metricCard("Fibres", t.fiber, "/30 g")}${metricCard("Cout", eur(dayCost), "")}</div>
+      ${meals}
+      <button class="btn ghost mt12" id="menu-next"><i class="ti ti-refresh"></i> AUTRE MENU POUR AUJOURD'HUI</button>
+      <div class="section-label mt16"><i class="ti ti-shopping-cart"></i> COURSES</div>
+      <div class="seg" role="group" aria-label="Periode des courses">
+        <button type="button" data-range="jour" aria-pressed="${ui.range === "jour"}">CE MENU</button>
+        <button type="button" data-range="semaine" aria-pressed="${ui.range === "semaine"}">7 JOURS</button>
+      </div>
+      ${shopHtml}
+      <div class="shop-total"><span>A acheter</span><span class="white">${eur(shop.costToBuy)}</span></div>
+      <div class="hint faint">Ce que tu manges coute environ ${eur(shop.costEaten / weekPlans.length)} par jour (au prorata des paquets).${home ? " Deja chez toi, verifie qu'il t'en reste assez : " + home + "." : ""}</div>
+      <button class="btn ghost mt8" id="shop-copy"${toBuy.length ? "" : " disabled"}><i class="ti ti-copy"></i> COPIER LA LISTE</button>
+      <details class="mt12">
+        <summary class="section-label clickable"><i class="ti ti-receipt"></i> MODIFIER LES PRIX</summary>
+        <div class="hint mb8">Prix estimes fin 2026 : ils changent selon le magasin et les promos. Corrige-les avec ton ticket, l'app s'en souvient.</div>
+        ${priceRows}
+      </details>
+    `);
+  }
+
+  function bindMenu() {
+    const p = plan();
+    document.querySelectorAll("[data-plan-eat]").forEach(b => b.addEventListener("click", () => {
+      const m = p.meals[Number(b.dataset.planEat)];
+      addMeal({ name: m.name, kcal: m.kcal, protein: m.protein, carbs: m.carbs, fat: m.fat, source: "menu" });
+      toast("Ajoute au journal : " + m.name);
+      render();
+    }));
+    document.getElementById("menu-next").addEventListener("click", () => { ui.variant++; render(); });
+    document.querySelectorAll("[data-range]").forEach(b => b.addEventListener("click", () => { ui.range = b.dataset.range; render(); }));
+    document.getElementById("shop-copy")?.addEventListener("click", async () => {
+      const lines = [...document.querySelectorAll(".shop-row")].filter(r => !r.querySelector("input"))
+        .map(r => r.innerText.replace(/\s*\n\s*/g, " - "));
+      const txt = "Courses K-Arise (" + (ui.range === "semaine" ? "7 jours" : "menu du jour") + ")\n" + lines.join("\n");
+      try { await navigator.clipboard.writeText(txt); toast("Liste copiee (" + lines.length + " produits)"); }
+      catch (e) { toast("Copie impossible : note-la depuis l'ecran.", 3500); }
+    });
+    document.querySelectorAll("[data-price]").forEach(inp => inp.addEventListener("change", () => {
+      setPrice(inp.dataset.price, inp.value === "" ? null : inp.value);
+      render();
+    }));
+  }
+
+  // ---------- Recette du frigo ----------
+  function fridgeHtml() {
+    const cats = {};
+    INGREDIENTS.forEach(i => { (cats[i.cat] = cats[i.cat] || []).push(i); });
+    const pantryHtml = Object.entries(cats).map(([cat, items]) =>
+      `<div class="faint nu-cap">${esc(cat.toUpperCase())}</div>
+       <div class="chips">${items.map(i => `<button type="button" class="chip ${s.pantry.includes(i.key) ? "on" : ""}" data-ing="${i.key}" aria-pressed="${s.pantry.includes(i.key)}">${esc(i.label)}</button>`).join("")}</div>`
+    ).join("");
+    const seg = (name, opts, cur) => `<div class="seg" role="group" aria-label="${esc(name)}">${opts.map(([v, l]) =>
+      `<button type="button" data-${name}="${v}" aria-pressed="${cur === v}">${esc(l)}</button>`).join("")}</div>`;
+    return panel(`
+      <div class="section-label"><i class="ti ti-fridge"></i> MON FRIGO &rarr; RECETTE</div>
+      <div class="hint mb8">Coche ce que tu as. Le Systeme compose un repas avec, en grammes, cale sur tes proteines et tes calories.</div>
+      ${seg("mode", [["repas", "REPAS"], ["collation", "COLLATION"], ["reste", "CE QU'IL ME MANQUE"]], ui.mode)}
+      ${seg("style", [["", "LES DEUX"], ["sale", "SALE"], ["sucre", "SUCRE"]], ui.style || "")}
+      <div id="fridge-card"></div>
+      <details class="nu-pantry mt12"${(ui.pantryOpen ?? !s.pantry.length) ? " open" : ""}>
+        <summary class="section-label clickable"><i class="ti ti-checklist"></i> CE QUE J'AI (${s.pantry.length})</summary>
+        <div id="nu-pantry">${pantryHtml}</div>
+      </details>
+    `);
+  }
+
+  function fridgeCard() {
+    const target = mealTarget(needs, ui.mode, dayTotals());
+    const ideas = composeFridgeMeals({ pantry: s.pantry, target, style: ui.style });
+    const el = document.getElementById("fridge-card");
+    if (!ideas.length) {
+      el.innerHTML = `<div class="hint orange"><i class="ti ti-info-circle"></i> Coche au moins une source de proteines${ui.style === "sucre" ? " pour le sucre (fromage blanc, yaourt grec, whey)" : ui.style === "sale" ? " pour le sale (oeufs, poulet, thon, lentilles...)" : " (oeufs, poulet, thon, fromage blanc...)"} dans la liste ci-dessous.</div>`;
+      return;
+    }
+    const m = ideas[ui.idea % ideas.length];
+    const items = itemsList(m.items);
+    const low = m.kcal < target.kcal * 0.75
+      ? `<div class="hint orange"><i class="ti ti-alert-triangle"></i> ${n0(m.kcal)} kcal sur ${n0(target.kcal)} vises : ajoute un feculent (riz, pates, pain, avoine) si tu en as.</div>` : "";
+    el.innerHTML = `
+      <div class="nu-idea">
+        <div class="faint nu-cap">IDEE ${ui.idea % ideas.length + 1} / ${ideas.length} &middot; CIBLE ${target.protein} G PROT, ${n0(target.kcal)} KCAL</div>
+        <div class="white nu-idea-name">${esc(m.name)}</div>
+        <ul class="nu-items">${items}</ul>
+        <div class="nu-grid4">${metricCard("kcal", n0(m.kcal), "")}${metricCard("Prot.", m.protein, "g")}${metricCard("Gluc.", m.carbs, "g")}${metricCard("Lip.", m.fat, "g")}</div>
+        ${low}
+        <ol class="hint nu-steps">${m.steps.map(st => `<li>${esc(st)}</li>`).join("")}</ol>
+        <div class="btn-row mt12">
+          <button class="btn green-btn" id="fr-eat"><i class="ti ti-check"></i> JE LE MANGE</button>
+          <button class="btn ghost" id="fr-next"${ideas.length > 1 ? "" : " disabled"}><i class="ti ti-refresh"></i> AUTRE IDEE</button>
+        </div>
+        <div class="hint faint">Valeurs moyennes (tables Ciqual), feculents et viandes peses crus.</div>
+      </div>`;
+    document.getElementById("fr-eat").addEventListener("click", () => {
+      addMeal({ name: m.name, kcal: m.kcal, protein: m.protein, carbs: m.carbs, fat: m.fat, source: "frigo" });
+      toast("Ajoute au journal : " + m.name);
+      ui.idea = 0;
+      render();
+    });
+    document.getElementById("fr-next").addEventListener("click", () => { ui.idea++; fridgeCard(); });
+  }
+
+  // ---------- Recettes de la base ----------
   function recipeRow(item) {
     const r = item.recipe;
     const right = item.makeable
@@ -99,57 +233,21 @@ export function renderNutrition() {
       : `<span class="faint">manque : ${esc(item.missing.map(ingredientLabel).join(", "))}</span>`;
     const sub = item.subs.length
       ? ` <span class="orange">&middot; remplace par ${esc(item.subs.map(su => ingredientLabel(su.replaceWith)).join(", "))} ?</span>` : "";
-    return `<div class="recipe-row clickable" data-rid="${r.id}">
+    return `<div class="recipe-row clickable" data-rid="${r.id}" role="button" tabindex="0">
       <span class="white">${esc(r.name)}</span>
       <span class="recipe-row-meta">${right}${sub} &middot; ${r.protein}g prot</span>
     </div>`;
   }
 
-  function renderRecipeList(makeable, almost, list, hasPantry) {
-    if (!hasPantry) {
-      const rows = list.slice(0, 6).map(recipeRow).join("");
-      return panel(`<div class="section-label"><i class="ti ti-list-search"></i> SUGGESTIONS</div>
-        <div class="hint mb8">Coche tes ingredients ci-dessous : le Systeme filtre alors ce que tu peux vraiment faire.</div>${rows}`);
-    }
+  function recipeListHtml(makeable, almost, list, hasPantry) {
+    if (!hasPantry) return `<div class="section-label mt16"><i class="ti ti-list-search"></i> AUTRES RECETTES</div>${list.slice(0, 6).map(recipeRow).join("")}`;
     const mk = makeable.length
-      ? `<div class="section-label"><i class="ti ti-circle-check"></i> REALISABLES MAINTENANT (${makeable.length})</div>${makeable.map(recipeRow).join("")}`
-      : `<div class="section-label"><i class="ti ti-info-circle"></i> RIEN DE 100% REALISABLE</div><div class="hint mb8">Au plus proche, il te manque peu :</div>`;
+      ? `<div class="section-label mt16"><i class="ti ti-circle-check"></i> REALISABLES MAINTENANT (${makeable.length})</div>${makeable.map(recipeRow).join("")}`
+      : "";
     const al = almost.length
       ? `<div class="section-label mt16"><i class="ti ti-shopping-cart"></i> PRESQUE (il manque 1-2)</div>${almost.slice(0, 5).map(recipeRow).join("")}`
       : "";
-    return panel(mk + al);
-  }
-
-  function refreshRecipe() {
-    const list = selectRecipes({ needs, pantry: s.pantry, excludeIds: excluded });
-    if (!list.length) {
-      document.getElementById("nutri-recipe").innerHTML = panel('<div class="hint faint">Plus de recette a proposer. Reinitialise ou ajoute des ingredients.</div>');
-      document.getElementById("recipe-list").innerHTML = "";
-      return;
-    }
-    const hasPantry = s.pantry.length > 0;
-    const makeable = list.filter(x => x.makeable);
-    const almost = list.filter(x => !x.makeable && !x.suggested && x.missing.length <= 2);
-    const main = (selected && list.find(x => x.recipe.id === selected)) || makeable[0] || list[0];
-
-    document.getElementById("nutri-recipe").innerHTML = recipeCard(main);
-    document.getElementById("recipe-list").innerHTML = renderRecipeList(makeable, almost, list, hasPantry);
-
-    document.getElementById("nu-eat")?.addEventListener("click", () => toast("Bon appetit. Recuperation optimale enclenchee."));
-    document.getElementById("nu-next")?.addEventListener("click", () => { excluded.push(main.recipe.id); selected = null; refreshRecipe(); });
-    // Achat des ingredients manquants : liste copiee + supermarches autour de la position de l'appareil
-    document.getElementById("nu-shop")?.addEventListener("click", async () => {
-      const items = main.missing.map(ingredientLabel).join(", ");
-      try { await navigator.clipboard.writeText("Courses K-Arise : " + items); toast("Liste copiee : " + items, 3500); }
-      catch (e) { toast("A acheter : " + items, 4000); }
-      window.open("https://www.google.com/maps/search/supermarch%C3%A9", "_blank", "noopener");
-    });
-    document.querySelectorAll("#recipe-list [data-rid]").forEach(row =>
-      row.addEventListener("click", () => {
-        selected = row.dataset.rid;
-        refreshRecipe();
-        document.getElementById("nutri-recipe").scrollIntoView({ behavior: "smooth" });
-      }));
+    return mk + al;
   }
 
   function recipeCard(item) {
@@ -158,43 +256,171 @@ export function renderNutrition() {
       const miss = item.missing.includes(i);
       return `<span class="chip ${miss ? "" : "on"}" style="cursor:default">${miss ? '<i class="ti ti-x"></i> ' : ""}${esc(ingredientLabel(i))}</span>`;
     }).join("");
-    const missWarn = item.makeable ? "" :
+    const missWarn = item.makeable || !s.pantry.length ? "" :
       `<div class="hint orange mt8"><i class="ti ti-alert-triangle"></i> Il te manque : ${item.missing.map(m => esc(ingredientLabel(m))).join(", ")}.</div>
        <button class="btn ghost mt8" id="nu-shop"><i class="ti ti-shopping-cart"></i> SUPERMARCHE PROCHE + COPIER LA LISTE</button>`;
     const subs = item.subs.length
       ? `<div class="hint mt8"><i class="ti ti-arrows-exchange"></i> Avec ce que tu as : ${item.subs.map(su => `${esc(ingredientLabel(su.missing))} &rarr; <span class="green">${esc(ingredientLabel(su.replaceWith))}</span>`).join(", ")}</div>`
       : "";
-    const steps = r.steps.map(st => `<li>${esc(st)}</li>`).join("");
-    return panel(`
-      <div class="section-label"><i class="ti ti-tools-kitchen-2"></i> RECETTE PROPOSEE${item.makeable && s.pantry.length ? ' &middot; <span class="green">realisable</span>' : ""}</div>
-      <div class="white" style="font-size:16px;margin-bottom:4px">${esc(r.name)}</div>
+    return `
+      <div class="section-label"><i class="ti ti-tools-kitchen-2"></i> RECETTE DE LA BASE${item.makeable && s.pantry.length ? ' &middot; <span class="green">realisable</span>' : ""}</div>
+      <div class="white nu-idea-name">${esc(r.name)}</div>
       ${exoFigure("recette-" + r.id, recipeImageUrl(r), "Plat : " + r.name)}
-      <div class="faint" style="font-size:11px;margin-bottom:8px"><i class="ti ti-clock"></i> ${r.prepMin} min &middot; ${r.tags.map(esc).join(" &middot; ")}</div>
-      <div class="exo-links" style="margin-bottom:10px">
+      <div class="faint nu-cap"><i class="ti ti-clock"></i> ${r.prepMin} min &middot; ${r.tags.map(esc).join(" &middot; ")}</div>
+      <div class="exo-links mb8">
         <a class="vid" href="${recipeVideoUrl(r)}" target="_blank" rel="noopener"><i class="ti ti-brand-youtube"></i> Recette en video</a>
         <a class="vid" href="${recipePhotoUrl(r)}" target="_blank" rel="noopener"><i class="ti ti-photo"></i> Photos du plat</a>
       </div>
-      <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-bottom:10px">
-        ${metricCard("kcal", r.kcal, "")}
-        ${metricCard("Prot.", r.protein, "g")}
-        ${metricCard("Gluc.", r.carbs, "g")}
-        ${metricCard("Lip.", r.fat, "g")}
-      </div>
-      <div class="hint mb8"><i class="ti ti-user-check"></i> Couvre ~${Math.min(300, Math.round((r.protein / Math.max(1, needs.post.protein)) * 100))}% de ta dose proteines post-effort (calculee sur ton profil${s.history[0] ? " + ta derniere seance" : ""}).</div>
-      <div class="faint" style="font-size:10px;letter-spacing:1px;margin-bottom:6px">INGREDIENTS</div>
+      <div class="nu-grid4">${metricCard("kcal", r.kcal, "")}${metricCard("Prot.", r.protein, "g")}${metricCard("Gluc.", r.carbs, "g")}${metricCard("Lip.", r.fat, "g")}</div>
+      <div class="faint nu-cap mt12">INGREDIENTS</div>
       <div class="chips">${ings}</div>
       ${missWarn}${subs}
-      <div class="faint" style="font-size:10px;letter-spacing:1px;margin:12px 0 6px">PREPARATION</div>
-      <ul class="hint" style="margin-left:16px">${steps}</ul>
-      <div class="hint mt8" style="color:var(--cyan-soft)"><i class="ti ti-bulb"></i> ${esc(r.tip)}</div>
-      <div class="btn-row mt16">
-        <button class="btn green-btn" id="nu-eat"><i class="ti ti-check"></i> JE LA FAIS</button>
-        <button class="btn ghost" id="nu-next"><i class="ti ti-refresh"></i> Autre / pas dispo</button>
+      <div class="faint nu-cap mt12">PREPARATION</div>
+      <ol class="hint nu-steps">${r.steps.map(st => `<li>${esc(st)}</li>`).join("")}</ol>
+      <div class="hint" style="color:var(--cyan-soft)"><i class="ti ti-bulb"></i> ${esc(r.tip)}</div>
+      <div class="faint nu-cap mt12">PORTION MANGEE</div>
+      <div class="seg" role="group" aria-label="Portion">${PORTIONS.map(p => `<button type="button" data-portion="${p}" aria-pressed="${p === 1}">${fmtPortion(p)}</button>`).join("")}</div>
+      <div class="btn-row">
+        <button class="btn green-btn" id="nu-eat"><i class="ti ti-check"></i> JE LA MANGE</button>
+        <button class="btn ghost" id="nu-next"><i class="ti ti-refresh"></i> AUTRE RECETTE</button>
+      </div>`;
+  }
+
+  function refreshRecipes() {
+    const box = document.getElementById("nu-recipes");
+    if (!box) return;
+    const list = selectRecipes({ needs, pantry: s.pantry, excludeIds: excluded });
+    if (!list.length) {
+      box.innerHTML = panel('<div class="hint faint">Plus de recette a proposer. Reviens sur l\'ecran pour repartir de zero.</div>');
+      return;
+    }
+    const makeable = list.filter(x => x.makeable);
+    const almost = list.filter(x => !x.makeable && !x.suggested && x.missing.length <= 2);
+    const main = (selected && list.find(x => x.recipe.id === selected)) || makeable[0] || list[0];
+    box.innerHTML = panel(recipeCard(main) + recipeListHtml(makeable, almost.filter(x => x !== main), list.filter(x => x !== main), s.pantry.length > 0));
+
+    let portion = 1;
+    box.querySelectorAll("[data-portion]").forEach(b => b.addEventListener("click", () => {
+      portion = Number(b.dataset.portion);
+      box.querySelectorAll("[data-portion]").forEach(x => x.setAttribute("aria-pressed", String(x === b)));
+    }));
+    document.getElementById("nu-eat").addEventListener("click", () => {
+      const r = main.recipe;
+      const name = r.name + (portion !== 1 ? ` (x${String(portion).replace(".", ",")})` : "");
+      addMeal({ name, kcal: r.kcal * portion, protein: r.protein * portion, carbs: r.carbs * portion, fat: r.fat * portion, source: "recette" });
+      toast("Ajoute au journal : " + name);
+      render();
+    });
+    document.getElementById("nu-next").addEventListener("click", () => { excluded.push(main.recipe.id); selected = null; refreshRecipes(); });
+    document.getElementById("nu-shop")?.addEventListener("click", async () => {
+      const items = main.missing.map(ingredientLabel).join(", ");
+      try { await navigator.clipboard.writeText("Courses K-Arise : " + items); toast("Liste copiee : " + items, 3500); }
+      catch (e) { toast("A acheter : " + items, 4000); }
+      window.open("https://www.google.com/maps/search/supermarch%C3%A9", "_blank", "noopener");
+    });
+    const pick = row => { selected = row.dataset.rid; refreshRecipes(); box.scrollIntoView({ behavior: "smooth" }); };
+    box.querySelectorAll("[data-rid]").forEach(row => {
+      row.addEventListener("click", () => pick(row));
+      row.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(row); } });
+    });
+  }
+
+  // ---------- Objectifs ----------
+  function targetsHtml() {
+    const goalOptions = Object.entries(GOAL_LABELS).map(([k, v]) =>
+      `<option value="${k}" ${s.profile.nutritionGoal === k ? "selected" : ""}>${esc(v)}</option>`).join("");
+    const lastTxt = last
+      ? `Derniere quete : ${new Date(last.date).toLocaleDateString("fr-FR", { weekday: "short", day: "numeric", month: "short" })} (${last.type === "run" && last.run ? last.run.distanceKm + " km" : (last.exercises || []).length + " exos"}, ${last.durationMin} min).`
+      : "Aucune quete enregistree : objectifs calcules sur ton profil.";
+    return panel(`
+      <div class="section-label"><i class="ti ti-target"></i> OBJECTIFS SUR LA JOURNEE</div>
+      <div class="nu-grid2">
+        ${metricCard("Energie", n0(needs.daily.kcal), "kcal")}
+        ${metricCard("Proteines", needs.daily.protein, "g")}
+        ${metricCard("Glucides", needs.daily.carbs, "g")}
+        ${metricCard("Lipides", needs.daily.fat, "g")}
+        ${metricCard("Eau", (needs.daily.water / 1000).toFixed(1).replace(".", ","), "L")}
+        <div><label class="field" for="nu-goal">Objectif</label>
+          ${bodyPlan
+            ? `<a class="btn ghost small" href="#corps" style="margin:0">${esc(bodyPlan.label)}</a>`
+            : `<select id="nu-goal">${goalOptions}</select>`}</div>
       </div>
+      <div class="section-label mt16"><i class="ti ti-flame"></i> APRES LA SEANCE</div>
+      <div class="hint">${esc(lastTxt)} Vise environ ${needs.post.protein} g de proteines et ${needs.post.carbs} g de glucides dans le repas qui suit.</div>
+      <div class="hint faint mt12"><i class="ti ti-book"></i> ${esc(needs.basis)} Le total de la journee compte plus que l'heure exacte ; 3 a 4 repas de 30 a 40 g de proteines chacun aident.</div>
     `);
   }
 
-  loadRecipes().then(refreshRecipe).catch(() => {
-    document.getElementById("nutri-recipe").innerHTML = panel('<div class="hint orange">Erreur de chargement des recettes.</div>');
-  });
+  function render() {
+    app().innerHTML = journalHtml() + menuHtml() + fridgeHtml() + `<div id="nu-recipes">${panel('<div class="hint faint">Chargement des recettes...</div>')}</div>` + targetsHtml();
+    bind();
+    bindMenu();
+    fridgeCard();
+    loadRecipes().then(refreshRecipes).catch(() => {
+      document.getElementById("nu-recipes").innerHTML = panel('<div class="hint orange">Erreur de chargement des recettes.</div>');
+    });
+  }
+
+  function bind() {
+    document.querySelectorAll("[data-del]").forEach(b => b.addEventListener("click", () => {
+      deleteMeal(b.dataset.del); render();
+    }));
+    const recent = recentMeals(6).filter(r => !mealsOn().some(t => t.name === r.name));
+    document.querySelectorAll("[data-recent]").forEach(b => b.addEventListener("click", () => {
+      const r = recent[Number(b.dataset.recent)];
+      if (!r) return;
+      addMeal({ name: r.name, kcal: r.kcal, protein: r.protein, carbs: r.carbs, fat: r.fat, source: r.source });
+      toast("Ajoute au journal : " + r.name);
+      render();
+    }));
+    document.getElementById("nu-add-toggle").addEventListener("click", e => {
+      ui.formOpen = !ui.formOpen;
+      document.getElementById("nu-add-form").hidden = !ui.formOpen;
+      e.currentTarget.setAttribute("aria-expanded", String(ui.formOpen));
+      if (ui.formOpen) document.getElementById("nu-f-name").focus();
+    });
+    document.getElementById("nu-f-save").addEventListener("click", () => {
+      const val = id => { const v = document.getElementById(id).value; return v === "" ? null : Number(v); };
+      const name = document.getElementById("nu-f-name").value.trim();
+      const kcal = val("nu-f-kcal");
+      if (!name) { toast("Donne un nom au repas."); return; }
+      if (kcal == null || !(kcal >= 0)) { toast("Indique les calories (meme approximatives)."); return; }
+      const meal = addMeal({ name, kcal, protein: val("nu-f-p") || 0, carbs: val("nu-f-c"), fat: val("nu-f-f"), source: "libre" });
+      if (!meal) { toast("Valeurs invalides."); return; }
+      ui.formOpen = false;
+      toast("Ajoute au journal : " + meal.name);
+      render();
+    });
+
+    document.querySelector(".nu-pantry").addEventListener("toggle", e => { ui.pantryOpen = e.currentTarget.open; });
+    document.querySelectorAll("[data-mode]").forEach(b => b.addEventListener("click", () => {
+      ui.mode = b.dataset.mode; ui.idea = 0;
+      document.querySelectorAll("[data-mode]").forEach(x => x.setAttribute("aria-pressed", String(x === b)));
+      fridgeCard();
+    }));
+    document.querySelectorAll("[data-style]").forEach(b => b.addEventListener("click", () => {
+      ui.style = b.dataset.style || null; ui.idea = 0;
+      document.querySelectorAll("[data-style]").forEach(x => x.setAttribute("aria-pressed", String(x === b)));
+      fridgeCard();
+    }));
+    document.querySelectorAll("#nu-pantry [data-ing]").forEach(chip => chip.addEventListener("click", () => {
+      const on = !chip.classList.contains("on");
+      chip.classList.toggle("on", on);
+      chip.setAttribute("aria-pressed", String(on));
+      s.pantry = [...document.querySelectorAll("#nu-pantry [data-ing].on")].map(c => c.dataset.ing);
+      saveState();
+      document.querySelector(".nu-pantry summary").innerHTML = `<i class="ti ti-checklist"></i> CE QUE J'AI (${s.pantry.length})`;
+      ui.idea = 0; excluded.length = 0; selected = null;
+      const y = window.scrollY;
+      render();
+      window.scrollTo(0, y);
+    }));
+    document.getElementById("nu-goal")?.addEventListener("change", e => {
+      s.profile.nutritionGoal = e.target.value;
+      saveState();
+      renderNutrition();
+    });
+  }
+
+  render();
 }

@@ -40,7 +40,7 @@ const DEFAULT_STATE = {
   exoState: {},         // progression par exo : id -> {reps, work, weight, prReps, prWork, prWeight, lastRpe}
   titles: [],           // titres debloques (ids)
   activeSession: null,  // seance en cours (mise en pause) : { session, index, savedAt }
-  settings: { sound: true, vibration: true, autoBackup: true, showImages: true, hiddenExo: {}, kettlebellOnly: false, kbWeights: [8, 12, 16], zones: [] }, // chrono + backup + visuels + muscu (kettlebellOnly : ne generer que des exos kettlebell ; kbWeights : paliers de charge possedes)
+  settings: { sound: true, vibration: true, autoBackup: true, showImages: true, hiddenExo: {}, kettlebellOnly: false, kbWeights: [8, 12, 16], zones: [], prices: {} }, // prices : prix des courses corriges (cle produit -> euros) ; chrono + backup + visuels + muscu (kettlebellOnly : ne generer que des exos kettlebell ; kbWeights : paliers de charge possedes)
   stats: { force: 5, mobilite: 5, endurance: 5, core: 5, discipline: 5 },
   xp: 0,
   energy: 100,          // 0-100, recuperation simulee
@@ -64,6 +64,7 @@ const DEFAULT_STATE = {
     goal: null,         // {label, weightKg, fatPct, date}
     adjust: null        // ajustement calories applique : {phase, kcal, at}
   },
+  meals: [],            // journal des repas : [{id, date, name, kcal, protein, carbs, fat, source}] recent -> ancien
   photoDir: null,       // nom du dossier choisi (info seulement, photos hors localStorage)
   lastBackupAt: null,   // derniere date d'export JSON (pour le rappel de sauvegarde)
   createdAt: null,
@@ -206,6 +207,25 @@ function sanitizeBody(b) {
   return out;
 }
 
+const MEAL_SOURCES = ["recette", "frigo", "menu", "libre"];
+const MEALS_MAX = 600; // ~90 jours a 6 entrees par jour
+function sanitizeMeal(m) {
+  if (!m || typeof m !== "object") return null;
+  const date = isoDate(m.date);
+  const name = strOr(m.name, "").trim().slice(0, 80);
+  const kcal = numOr(m.kcal, 5000);
+  if (!date || !name || kcal == null) return null;
+  const carbs = numOr(m.carbs, 1000), fat = numOr(m.fat, 500);
+  return {
+    id: strOr(m.id, "").slice(0, 40) || date,
+    date, name, kcal: Math.round(kcal),
+    protein: Math.round(numOr(m.protein, 400, 0)),
+    carbs: carbs == null ? null : Math.round(carbs),
+    fat: fat == null ? null : Math.round(fat),
+    source: MEAL_SOURCES.includes(m.source) ? m.source : "libre"
+  };
+}
+
 function sanitizeExoState(raw) {
   const out = {};
   if (!raw || typeof raw !== "object") return out;
@@ -251,10 +271,19 @@ function mergeDefaults(saved) {
     ? s.settings.kbWeights.map(w => numOr(w, MAX.weight)).filter(w => w > 0).sort((a, b) => a - b)
     : DEFAULT_STATE.settings.kbWeights.slice();
   s.settings.zones = strArray(s.settings.zones).filter(z => z === "epaule" || z === "genou");
+  const rawPrices = s.settings.prices && typeof s.settings.prices === "object" ? s.settings.prices : {};
+  s.settings.prices = {};
+  for (const k of Object.keys(rawPrices)) {
+    if (!/^[a-z-]{2,30}$/.test(k)) continue;
+    const v = numOr(rawPrices[k], 500);
+    if (v != null) s.settings.prices[k] = Math.round(v * 100) / 100;
+  }
   s.running = Object.assign({}, DEFAULT_STATE.running, saved.running && typeof saved.running === "object" ? saved.running : {});
   s.strava = Object.assign({}, DEFAULT_STATE.strava, saved.strava && typeof saved.strava === "object" ? saved.strava : {});
   s.activeSession = saved.activeSession && typeof saved.activeSession === "object" ? saved.activeSession : null;
   s.body = sanitizeBody(saved.body);
+  s.meals = (Array.isArray(saved.meals) ? saved.meals : []).map(sanitizeMeal).filter(Boolean)
+    .sort((x, y) => y.date.localeCompare(x.date)).slice(0, MEALS_MAX);
   s.photoDir = strOr(saved.photoDir);
   s.lastBackupAt = isoDate(saved.lastBackupAt);
   s.createdAt = isoDate(saved.createdAt) || new Date().toISOString();
@@ -844,6 +873,73 @@ export function findDuplicateRunPairs() {
     }
   }
   return pairs;
+}
+
+// ---------- Journal des repas ----------
+// Jour LOCAL (pas UTC) : un repas a 23h30 compte bien pour la journee en cours.
+export function dayKey(d = new Date()) {
+  const t = new Date(d);
+  return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, "0")}-${String(t.getDate()).padStart(2, "0")}`;
+}
+
+export function addMeal(data) {
+  const s = getState();
+  const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+  const meal = sanitizeMeal(Object.assign({ date: new Date().toISOString(), id }, data));
+  if (!meal) return null;
+  s.meals = [meal].concat(s.meals).sort((x, y) => y.date.localeCompare(x.date)).slice(0, MEALS_MAX);
+  saveState();
+  return meal;
+}
+
+export function deleteMeal(id) {
+  const s = getState();
+  const n = s.meals.length;
+  s.meals = s.meals.filter(m => m.id !== id);
+  if (s.meals.length !== n) saveState();
+}
+
+// Prix corrige d'un produit (null = revenir a l'estimation)
+export function setPrice(key, value) {
+  const s = getState();
+  if (!/^[a-z-]{2,30}$/.test(key)) return;
+  const v = numOr(value, 500);
+  if (v == null) delete s.settings.prices[key];
+  else s.settings.prices[key] = Math.round(v * 100) / 100;
+  saveState();
+}
+
+export function mealsOn(key = dayKey()) {
+  return getState().meals.filter(m => dayKey(m.date) === key);
+}
+
+export function dayTotals(key = dayKey()) {
+  return mealsOn(key).reduce((t, m) => ({ kcal: t.kcal + m.kcal, protein: t.protein + m.protein,
+    carbs: t.carbs + (m.carbs || 0), fat: t.fat + (m.fat || 0), count: t.count + 1 }),
+    { kcal: 0, protein: 0, carbs: 0, fat: 0, count: 0 });
+}
+
+// 7 derniers jours (ancien -> aujourd'hui) avec leurs totaux
+export function weekMeals(now = Date.now()) {
+  const out = [];
+  for (let i = 6; i >= 0; i--) {
+    const d = new Date(now); d.setHours(12, 0, 0, 0); d.setDate(d.getDate() - i);
+    const key = dayKey(d);
+    out.push(Object.assign({ key, date: d }, dayTotals(key)));
+  }
+  return out;
+}
+
+// Repas deja notes, sans doublon de nom (le plus recent d'abord) : re-ajout en un tap
+export function recentMeals(limit = 6) {
+  const seen = new Set(), out = [];
+  for (const m of getState().meals) {
+    const k = m.name.toLowerCase();
+    if (seen.has(k)) continue;
+    seen.add(k); out.push(m);
+    if (out.length >= limit) break;
+  }
+  return out;
 }
 
 // ---------- Objectif corps ----------

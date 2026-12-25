@@ -1,0 +1,176 @@
+// Tests repas : recette composee avec le frigo, cible d'un repas, journal du jour. Lancer : npm test
+import { test, beforeEach } from "node:test";
+import assert from "node:assert/strict";
+
+const mem = new Map();
+Object.defineProperty(globalThis, "localStorage", {
+  configurable: true, writable: true,
+  value: {
+    getItem: k => (mem.has(k) ? mem.get(k) : null),
+    setItem: (k, v) => mem.set(k, String(v)),
+    removeItem: k => mem.delete(k),
+    clear: () => mem.clear()
+  }
+});
+
+const nu = await import("../js/nutrition.js");
+const store = await import("../js/store.js");
+const needs = { daily: { kcal: 2800, protein: 140 } };
+
+beforeEach(() => { mem.clear(); store.resetAll(); });
+
+test("frigo : repas compose proche de la cible, avec seulement ce qu'on a", () => {
+  const pantry = ["poulet", "riz", "brocoli"];
+  const target = nu.mealTarget(needs, "repas");
+  assert.deepEqual(target, { protein: 35, kcal: 700 });
+  const [m] = nu.composeFridgeMeals({ pantry, target });
+  for (const [k] of m.items) assert.ok(pantry.includes(k) || k === "huile-olive" || k === "miel", k);
+  assert.ok(Math.abs(m.protein - 35) <= 7, `prot ${m.protein}`);
+  assert.ok(Math.abs(m.kcal - 700) <= 70, `kcal ${m.kcal}`);
+  assert.equal(m.name, "Bol poulet, riz et brocoli");
+  assert.ok(m.steps.length >= 3);
+});
+
+test("frigo : la vraie source de proteines porte au moins 80 % de la cible", () => {
+  // legumineuses plafonnees a 250 g (volume, fibres) : elles ne portent pas un repas a 40 g seules
+  const [lent] = nu.composeFridgeMeals({ pantry: ["lentilles", "riz"], target: { protein: 40, kcal: 750 }, style: "sale" });
+  assert.equal(lent.items.find(([k]) => k === "lentilles")[1], 250);
+  for (const prot of ["poulet", "thon", "oeufs", "saumon", "cabillaud", "jambon"]) {
+    const [m] = nu.composeFridgeMeals({ pantry: [prot, "riz"], target: { protein: 40, kcal: 750 }, style: "sale" });
+    const g = m.items.find(([k]) => k === prot)[1];
+    const p = nu.FOOD[prot].p * g / 100;
+    assert.ok(p >= 40 * 0.8 - 3, `${prot} : ${p.toFixed(1)} g`);
+  }
+});
+
+test("frigo : portions realistes (oeufs entiers, bornes min/max)", () => {
+  const all = nu.composeFridgeMeals({ pantry: Object.keys(nu.FOOD), target: { protein: 60, kcal: 1200 } });
+  assert.ok(all.length > 20);
+  for (const m of all) for (const [k, g] of m.items) {
+    const f = nu.FOOD[k];
+    if (f.unit) assert.equal(g % f.unit.g, 0, `${k} ${g}`);
+    if (f.max) assert.ok(g <= f.max, `${k} ${g}`);
+    assert.ok(g > 0, `${k} ${g}`);
+  }
+  assert.equal(nu.portionLabel("oeufs", 180), "3 oeufs");
+  assert.equal(nu.portionLabel("riz", 85), "85 g");
+});
+
+test("frigo : sucre / sale respectes, rien sans source de proteines", () => {
+  const sweet = nu.composeFridgeMeals({ pantry: ["fromage-blanc", "flocons-avoine", "banane", "poulet", "riz"], target: { protein: 35, kcal: 700 }, style: "sucre" });
+  assert.ok(sweet.length && sweet.every(m => m.style === "sucre" && !m.items.some(([k]) => k === "poulet" || k === "riz")));
+  assert.deepEqual(nu.composeFridgeMeals({ pantry: ["riz", "brocoli"], target: { protein: 35, kcal: 700 } }), []);
+});
+
+test("cible : collation = 1/8 ; 'ce qu'il me manque' borne entre collation et 60 g / 1200 kcal", () => {
+  assert.deepEqual(nu.mealTarget(needs, "collation"), { protein: 18, kcal: 350 });
+  assert.deepEqual(nu.mealTarget(needs, "reste", { protein: 100, kcal: 2000 }), { protein: 40, kcal: 800 });
+  assert.deepEqual(nu.mealTarget(needs, "reste", { protein: 0, kcal: 0 }), { protein: 60, kcal: 1200 });
+  assert.deepEqual(nu.mealTarget(needs, "reste", { protein: 200, kcal: 4000 }), { protein: 18, kcal: 350 });
+});
+
+test("journal : ajout, totaux du jour, suppression, repas recents sans doublon", () => {
+  const a = store.addMeal({ name: "Omelette", kcal: 520, protein: 34, carbs: 30, fat: 28, source: "recette" });
+  store.addMeal({ name: "Shake", kcal: 300, protein: 40 });
+  store.addMeal({ name: "Omelette", kcal: 520, protein: 34 });
+  const t = store.dayTotals();
+  assert.equal(t.count, 3);
+  assert.equal(t.protein, 108);
+  assert.equal(t.kcal, 1340);
+  assert.deepEqual(store.recentMeals().map(m => m.name).sort(), ["Omelette", "Shake"]);
+  store.deleteMeal(a.id);
+  assert.equal(store.dayTotals().count, 2);
+});
+
+test("journal : saisie invalide refusee, valeurs bornees, survit au rechargement", () => {
+  assert.equal(store.addMeal({ name: "", kcal: 300 }), null);
+  assert.equal(store.addMeal({ name: "Rien", kcal: "abc" }), null);
+  const m = store.addMeal({ name: "x".repeat(200), kcal: 99999, protein: -5, carbs: null, source: "pirate" });
+  assert.equal(m.name.length, 80);
+  assert.equal(m.kcal, 5000);
+  assert.equal(m.protein, 0);
+  assert.equal(m.carbs, null);
+  assert.equal(m.source, "libre");
+  const s = store.loadState();
+  assert.equal(s.meals.length, 1);
+});
+
+test("journal : jour local et semaine de 7 jours", () => {
+  const now = new Date(2026, 11, 25, 23, 30); // 25/12 23h30 heure locale
+  store.addMeal({ name: "Tard", kcal: 400, protein: 30, date: now.toISOString() });
+  const y = new Date(2026, 11, 24, 12, 0);
+  store.addMeal({ name: "Hier", kcal: 600, protein: 50, date: y.toISOString() });
+  assert.equal(store.dayTotals(store.dayKey(now)).protein, 30);
+  const w = store.weekMeals(now.getTime());
+  assert.equal(w.length, 7);
+  assert.equal(w[6].key, "2026-12-25");
+  assert.equal(w[5].protein, 50);
+});
+
+// ---------- Menu du jour + courses ----------
+const fullNeeds = nu.computeNeeds({ weightKg: 75, heightCm: 180, age: 35, sex: "h" }, null, { goal: "prise-muscle", kcalDelta: 250, label: "x" });
+const dayKeys = Array.from({ length: 28 }, (_, i) => new Date(Date.UTC(2027, 0, 4 + i)).toISOString().slice(0, 10));
+
+test("menu : 4 repas, cibles du jour tenues sur 4 semaines (kcal +-10 %, proteines, fibres)", () => {
+  for (const d of dayKeys) {
+    const p = nu.dayPlan({ needs: fullNeeds, pantry: ["oeufs", "poulet", "riz"], dayKey: d });
+    assert.equal(p.meals.length, 4, d);
+    assert.ok(Math.abs(p.totals.kcal - fullNeeds.daily.kcal) <= fullNeeds.daily.kcal * 0.1, `${d} kcal ${p.totals.kcal}`);
+    assert.ok(p.totals.protein >= fullNeeds.daily.protein * 0.95, `${d} prot ${p.totals.protein}`);
+    assert.ok(p.totals.fiber >= 20 && p.totals.fiber <= 48, `${d} fibres ${p.totals.fiber}`);
+    for (const m of p.meals) assert.ok(m.protein >= fullNeeds.perMealProtein * 0.85, `${d} ${m.label} ${m.protein} g`);
+    for (const m of p.meals.filter(x => x.slot === "midi" || x.slot === "soir")) assert.ok(m.items.some(([k]) => nu.FOOD[k].role === "leg"), `${d} ${m.name} sans legume`);
+  }
+});
+
+test("menu : poisson 2 jours par semaine dont un gras ; meme jour = meme menu, autre variante = autre menu", () => {
+  const fish = new Set(["saumon", "sardines", "cabillaud", "crevettes", "thon"]);
+  for (let w = 0; w < 4; w++) {
+    const week = dayKeys.slice(w * 7, w * 7 + 7).map(d => nu.dayPlan({ needs: fullNeeds, pantry: [], dayKey: d }));
+    const days = week.filter(p => p.meals.some(m => fish.has(m.items[0][0])));
+    assert.equal(days.length, 2, `semaine ${w}`);
+    assert.ok(week.some(p => p.meals.some(m => ["saumon", "sardines"].includes(m.items[0][0]))));
+  }
+  const a = nu.dayPlan({ needs: fullNeeds, pantry: [], dayKey: dayKeys[0] });
+  const b = nu.dayPlan({ needs: fullNeeds, pantry: [], dayKey: dayKeys[0] });
+  assert.deepEqual(a.meals.map(m => m.name), b.meals.map(m => m.name));
+  const names = new Set([0, 1, 2, 3, 4].map(v => nu.dayPlan({ needs: fullNeeds, pantry: [], dayKey: dayKeys[0], variant: v }).meals.map(m => m.name).join("|")));
+  assert.ok(names.size >= 3, `variantes : ${names.size}`);
+});
+
+test("courses : paquets entiers, deja chez soi exclu, prix corriges pris en compte", () => {
+  const p = { meals: [{ items: [["poulet", 300], ["riz", 150], ["huile-olive", 10], ["brocoli", 150]] }] };
+  const sl = nu.shoppingList([p, p, p, p], ["riz"]); // 1,2 kg de poulet -> 2 paquets de 1 kg
+  const poulet = sl.lines.find(l => l.key === "poulet");
+  assert.equal(poulet.needG, 1200);
+  assert.equal(poulet.packs, 2);
+  assert.equal(poulet.cost, 2 * nu.SHOP.poulet.price);
+  assert.equal(sl.lines.find(l => l.key === "riz").packs, 0);          // dans le frigo
+  assert.equal(sl.lines.find(l => l.key === "huile-olive").packs, 0);  // supposee toujours la
+  assert.equal(poulet.store, "Leclerc");
+  assert.equal(sl.lines.find(l => l.key === "brocoli").store, "Picard");
+  const cheap = nu.shoppingList([p], [], { poulet: 5 });
+  assert.equal(cheap.lines.find(l => l.key === "poulet").cost, 5);
+  assert.ok(cheap.costEaten < sl.costEaten);
+});
+
+test("catalogue : chaque aliment a un prix, un magasin et des valeurs plausibles", () => {
+  for (const [k, f] of Object.entries(nu.FOOD)) {
+    assert.ok(nu.SHOP[k], `prix manquant : ${k}`);
+    assert.ok(["Picard", "Leclerc"].includes(nu.SHOP[k].store), k);
+    const kcalFromMacros = f.p * 4 + f.c * 4 + f.f * 9;
+    assert.ok(Math.abs(kcalFromMacros - f.kcal) <= Math.max(25, f.kcal * 0.2), `${k} : ${f.kcal} kcal vs ${kcalFromMacros.toFixed(0)} calcule`);
+    assert.ok(nu.INGREDIENTS.some(i => i.key === k), `pas dans l'inventaire : ${k}`);
+  }
+});
+
+test("prix : corriges, bornes, et remis a l'estimation", () => {
+  store.setPrice("poulet", "13.456");
+  assert.equal(store.getState().settings.prices.poulet, 13.46);
+  store.setPrice("poulet", null);
+  assert.equal(store.getState().settings.prices.poulet, undefined);
+  store.setPrice("__proto__", 3);
+  store.setPrice("riz", 99999);
+  assert.equal(store.getState().settings.prices.riz, 500);
+  assert.equal(Object.prototype.hasOwnProperty.call(store.getState().settings.prices, "__proto__"), false);
+});
