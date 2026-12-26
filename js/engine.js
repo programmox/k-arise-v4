@@ -26,7 +26,14 @@ export const EQUIPMENT_LABELS = {
   "chest-press": { label: "Presse pectoraux", icon: "ti-weight", where: "salle" },
   "tirage-vertical": { label: "Tirage vertical", icon: "ti-weight", where: "salle" },
   poulie: { label: "Poulies (vis-a-vis)", icon: "ti-arrows-vertical", where: "salle" },
-  trx: { label: "TRX / sangles", icon: "ti-link", where: "salle" }
+  trx: { label: "TRX / sangles", icon: "ti-link", where: "salle" },
+  "machine-hip-thrust": { label: "Machine hip thrust", icon: "ti-weight", where: "salle" },
+  "rowing-machine": { label: "Rowing machine (poitrine appuyee)", icon: "ti-weight", where: "salle" },
+  "machine-epaules": { label: "Machine elevations laterales", icon: "ti-weight", where: "salle" },
+  "pec-deck": { label: "Oiseau / pec deck", icon: "ti-weight", where: "salle" },
+  "traction-assistee": { label: "Traction assistee", icon: "ti-weight", where: "salle" },
+  "banc-lombaires": { label: "Banc a lombaires 45 degres", icon: "ti-armchair", where: "salle" },
+  traineau: { label: "Traineau a pousser", icon: "ti-weight", where: "salle" }
 };
 
 // Salle complete type (charges libres + machines guidees + poulies) : point de depart, a corriger sur place
@@ -34,7 +41,9 @@ export const GYM_PRESET = ["halteres", "barre", "rack", "banc", "kettlebell", "b
   "presse-cuisses", "leg-curl", "leg-extension", "chest-press", "tirage-vertical", "poulie"];
 
 // Materiel qui porte une charge reglable au kilo pres (machines, halteres, barre, poulies)
-const GYM_LOAD = new Set(["halteres", "barre", "presse-cuisses", "leg-curl", "leg-extension", "chest-press", "tirage-vertical", "poulie"]);
+// (la traction assistee n'y est pas : son contrepoids rend l'exercice plus facile, pas plus dur)
+const GYM_LOAD = new Set(["halteres", "barre", "presse-cuisses", "leg-curl", "leg-extension", "chest-press", "tirage-vertical", "poulie",
+  "machine-hip-thrust", "rowing-machine", "machine-epaules", "pec-deck", "traineau"]);
 
 // ---------- Zones sensibles ----------
 export const ZONES = { epaule: "Epaule", genou: "Genou / jambes" };
@@ -78,18 +87,18 @@ const P = (ids, sets, load, fromWeek, gymOnly) => ({ ids, sets, load, fromWeek, 
 export const PROGRAM = {
   A: [P(["leg-press", "box-squat", "kb-goblet-squat", "split-squat"], 4, 2), P(["db-rdl", "kb-rdl", "glute-bridge"], 3, 2),
       P(["db-bench-press", "push-up"], 3), P(["lat-pulldown", "kb-row", "band-row"], 4, 2),
-      P(["db-lateral-raise", "kb-lateral-raise", "band-face-pull"], 3, 0),
+      P(["machine-lateral-raise", "db-lateral-raise", "kb-lateral-raise", "band-face-pull"], 3, 0),
       P(["cable-pushdown", "kb-skull-crusher", "close-grip-push-up"], 2, 0), P(["leg-press-calf", "calf-raise"], 3), P(["dead-bug"], 2)],
-  B: [P(["bulgarian-split-squat", "split-squat", "wall-sit"], 3, 0), P(["barbell-hip-thrust", "hip-thrust", "glute-bridge"], 3, 2),
-      P(["leg-curl"], 2, null, null, true),
-      P(["chest-press-machine", "kb-floor-press", "push-up"], 3, 1), P(["db-row", "kb-row", "band-row"], 3, 2), P(["db-curl", "kb-curl"], 3, 1),
+  B: [P(["bulgarian-split-squat", "split-squat", "wall-sit"], 3, 0), P(["machine-hip-thrust", "barbell-hip-thrust", "hip-thrust", "glute-bridge"], 3, 2),
+      P(["leg-curl", "back-extension-45"], 2, null, null, true),
+      P(["chest-press-machine", "kb-floor-press", "push-up"], 3, 1), P(["chest-supported-row", "db-row", "kb-row", "band-row"], 3, 2), P(["db-curl", "kb-curl"], 3, 1),
       P(["close-grip-push-up", "kb-skull-crusher"], 2, 0), P(["leg-press-calf", "calf-raise"], 2), P(["pallof-press", "side-plank", "dead-bug"], 2),
       P(["cable-external-rotation", "band-external-rotation", "er-isometric"], 2)],
   C: [P(["step-up", "split-squat", "wall-sit"], 3), P(["db-goblet-squat", "kb-goblet-squat", "box-squat"], 2, 2),
-      P(["kb-sl-rdl", "kb-rdl", "glute-bridge"], 3, 1), P(["kb-swing", "glute-bridge"], 3, 1),
+      P(["kb-sl-rdl", "kb-rdl", "glute-bridge"], 3, 1), P(["kb-swing", "glute-bridge"], 3, 1), P(["sled-push"], 3, null, null, true),
       P(["nordic-assisted"], 2, null, 5), P(["incline-db-press", "push-up"], 3), P(["seated-cable-row", "kb-row", "band-row"], 3, 2),
       P(["cable-lateral-raise", "db-lateral-raise", "kb-lateral-raise", "band-face-pull"], 3, 0), P(["suitcase-carry"], 2, 2),
-      P(["cable-face-pull", "band-face-pull", "scap-push-up"], 2)]
+      P(["reverse-fly-machine", "cable-face-pull", "band-face-pull", "scap-push-up"], 2)]
 };
 
 const WEEK_MS = 7 * 86400000;

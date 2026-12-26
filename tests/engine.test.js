@@ -188,3 +188,24 @@ test("type de charge : salle, kettlebell, poids du corps", () => {
   assert.equal(isWeighted(by("trx-row")), false);
   for (const e of allExercises()) for (const q of e.equipment || []) assert.ok(q in EQUIPMENT_LABELS, `${e.id} : ${q}`);
 });
+
+test("salle reelle : machines dediees choisies, leg curl en panne remplace, seances < 60 min", () => {
+  // inventaire type : machines guidees + hip thrust, rowing poitrine appuyee, traineau... leg curl decoche (en panne)
+  const eq = GYM_PRESET.filter(k => k !== "leg-curl" && k !== "trx")
+    .concat(["machine-hip-thrust", "rowing-machine", "machine-epaules", "pec-deck", "traction-assistee", "banc-lombaires", "traineau"]);
+  const ids = l => buildProgramSession(l, { equipment: eq, profile, zones }).main.map(b => b.exo.id);
+  assert.ok(ids("A").includes("machine-lateral-raise"));
+  for (const id of ["machine-hip-thrust", "back-extension-45", "chest-supported-row"]) assert.ok(ids("B").includes(id), id);
+  for (const id of ["sled-push", "reverse-fly-machine"]) assert.ok(ids("C").includes(id), id);
+  for (const l of ["A", "B", "C"]) {
+    const s = buildProgramSession(l, { equipment: eq, profile, zones });
+    assert.ok(s.totalMin <= 60, `${l} : ${s.totalMin} min`);
+    all(s).forEach(b => assert.ok(isSafe(b.exo, zones, []), b.exo.id));
+  }
+  const by = id => allExercises().find(e => e.id === id);
+  assert.equal(loadKind(by("sled-push")), "gym");
+  assert.equal(loadKind(by("assisted-pull-up")), null);
+  // sans ce materiel (maison), aucun creneau salle ne s'ajoute
+  const home = buildProgramSession("C", { equipment: ["kettlebell", "banc", "gilet"], profile });
+  assert.ok(!home.main.some(b => b.exo.id === "sled-push"));
+});
