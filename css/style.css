@@ -493,3 +493,30 @@ a.act.yt, a.act.yt:visited { color: #ff9a9a; border-color: rgba(255, 107, 107, 0
 .shop-row input { width: 84px; min-height: 40px; }
 .shop-cost { font-family: var(--mono); color: var(--white); min-width: 64px; text-align: right; }
 .shop-total { display: flex; justify-content: space-between; margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--line-strong, var(--line)); font-family: var(--mono); }
+
+/* ---------- SALLE : guide visuel des machines ---------- */
+.gym-card { border-top: 1px solid var(--line); }
+.gym-card:first-of-type { border-top: 0; }
+.gym-card summary { list-style: none; cursor: pointer; display: flex; align-items: center; gap: 12px; min-height: 60px; padding: 8px 0; }
+.gym-card summary::-webkit-details-marker { display: none; }
+.gym-mini { position: relative; flex: 0 0 64px; height: 44px; border: 1px solid var(--line-strong); border-radius: 3px; overflow: hidden; background: var(--track); display: flex; align-items: center; justify-content: center; color: var(--text-faint); }
+.gym-mini img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.gym-name { flex: 1; font-family: var(--display); font-size: 14px; color: var(--white); line-height: 1.3; }
+.gym-off { font-family: inherit; font-size: 10px; letter-spacing: 1px; color: var(--text-faint); text-transform: uppercase; }
+.gym-chev { color: var(--text-faint); transition: transform .2s; }
+.gym-card[open] .gym-chev { transform: rotate(180deg); }
+.gym-body { padding: 0 0 14px; }
+.gym-media { border: 1px solid var(--line); border-radius: 4px; overflow: hidden; background: var(--track); }
+.gym-media img { display: block; width: 100%; max-height: 280px; object-fit: contain; background: #fff; }
+.gym-empty { display: none; padding: 26px 16px; text-align: center; font-size: 13px; color: var(--text-dim); }
+.gym-empty .ti { display: block; font-size: 28px; margin-bottom: 6px; color: var(--text-faint); }
+.gym-media.no-demo .gym-empty, .gym-media:not(:has(img)) .gym-empty { display: block; }
+.gym-text { font-size: 14px; line-height: 1.5; margin: 4px 0 0; }
+.gym-exo { display: flex; align-items: center; gap: 12px; margin-top: 8px; }
+.gym-exo .thumb { width: 56px; height: 56px; flex: 0 0 56px; }
+.gym-exo-name { flex: 1; text-align: left; background: none; border: 0; padding: 8px 0; color: var(--text); font: inherit; font-size: 14px; cursor: pointer; min-height: 44px; }
+.gym-photo-row { justify-content: flex-start; gap: 8px; }
+.gym-photo-row .btn { width: auto; flex: 1; }
+.gym-avoid { display: grid; grid-template-columns: 120px 1fr; gap: 12px; align-items: start; padding: 10px 0; border-top: 1px solid var(--line); }
+.gym-media.small img { max-height: 90px; object-fit: cover; }
+body.no-images .gym-media img, body.no-images .gym-mini img { display: none; }

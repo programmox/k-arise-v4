@@ -10,11 +10,12 @@ import {
 import { handleOAuthRedirect, syncIfDue } from "./strava.js";
 import { renderRunLog } from "./screen-run-log.js";
 import { renderCorps } from "./screen-corps.js";
+import { renderSalle } from "./screen-salle.js";
 
 const TITLES = {
   status: "STATUT", express: "QUETE EXPRESS", libre: "SEANCE LIBRE",
   course: "EXPLORATION", "run-log": "AJOUTER UNE COURSE", suivi: "SUIVI", nutrition: "RECUP & REPAS",
-  equipment: "INVENTAIRE", profile: "PROFIL", corps: "FORME"
+  equipment: "INVENTAIRE", profile: "PROFIL", corps: "FORME", salle: "SALLE"
 };
 
 // Design V2 : 1 accent dominant par ecran (semantique — ambre=progression, vert=recup)
@@ -33,15 +34,17 @@ const ROUTES = {
   course: renderCourse,
   "run-log": renderRunLog,
   corps: renderCorps,
+  salle: renderSalle,
   suivi: renderSuivi,
   nutrition: renderNutrition,
   profile: renderProfile
 };
 
-// MATERIEL sort de la nav (accessible via Profil) pour garder 6 items lisibles sur mobile.
+// MATERIEL sort de la nav (accessible via Profil). SALLE = guide visuel des machines.
 const NAV = [
   { hash: "status", icon: "ti-layout-grid", label: "STATUT" },
   { hash: "express", icon: "ti-bolt", label: "EXPRESS" },
+  { hash: "salle", icon: "ti-building", label: "SALLE" },
   { hash: "course", icon: "ti-run", label: "COURSE" },
   { hash: "suivi", icon: "ti-chart-line", label: "SUIVI" },
   { hash: "nutrition", icon: "ti-tools-kitchen-2", label: "REPAS" },
