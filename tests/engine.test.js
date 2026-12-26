@@ -9,7 +9,7 @@ globalThis.fetch = async () => ({
   json: async () => JSON.parse(await readFile(new URL("../data/exercises.json", import.meta.url), "utf8"))
 });
 
-const { loadExercises, buildSession, allExercises, buildProgramSession, programStatus, painStrict, isSafe, PROGRAM, stretchesForMuscles } = await import("../js/engine.js");
+const { loadExercises, buildSession, allExercises, buildProgramSession, programStatus, painStrict, isSafe, PROGRAM, stretchesForMuscles, EQUIPMENT_LABELS } = await import("../js/engine.js");
 await loadExercises();
 
 const profile = { experience: "intermediaire", benchmarks: { pushups: 25, pullups: 5 } };
@@ -143,4 +143,48 @@ test("programme : nouveaux exos references et sans doublon dans une seance", () 
     const got = s.main.map(b => b.exo.id);
     assert.equal(new Set(got).size, got.length, got.join(","));
   }
+});
+
+// ---------- Salle ----------
+const { GYM_PRESET, loadKind, isWeighted } = await import("../js/engine.js");
+
+test("salle : variantes machines/halteres choisies, creneau leg curl seulement a la salle", () => {
+  const a = buildProgramSession("A", { equipment: GYM_PRESET, profile, kbWeights: [8, 12, 20] });
+  const ids = a.main.map(b => b.exo.id);
+  for (const id of ["leg-press", "db-rdl", "db-bench-press", "lat-pulldown"]) assert.ok(ids.includes(id), id);
+  const bGym = buildProgramSession("B", { equipment: GYM_PRESET, profile });
+  assert.ok(bGym.main.some(b => b.exo.id === "leg-curl"));
+  const bHome = buildProgramSession("B", { equipment: ["kettlebell", "banc", "gilet"], profile });
+  assert.ok(!bHome.main.some(b => b.exo.id === "leg-curl"));
+  assert.ok(!bHome.skipped.includes("Leg curl assis (machine)"));
+});
+
+test("salle : pas de palier kettlebell sur une machine, charge connue reprise", () => {
+  const a = buildProgramSession("A", { equipment: GYM_PRESET, profile, kbWeights: [8, 12, 20], exoState: { "lat-pulldown": { reps: 9, weight: 45 } } });
+  assert.equal(a.main.find(b => b.exo.id === "leg-press").weight, null);
+  const lat = a.main.find(b => b.exo.id === "lat-pulldown");
+  assert.equal(lat.weight, 45);
+  assert.equal(lat.doseText, "5 x 9 reps @ 45kg".replace("5", String(lat.sets)));
+});
+
+test("salle : zones sensibles respectees, volume >= 10 series, seances < 60 min", () => {
+  const vol = {};
+  for (const l of ["A", "B", "C"]) {
+    const s = buildProgramSession(l, { equipment: GYM_PRESET, profile, zones });
+    all(s).forEach(b => assert.ok(isSafe(b.exo, zones, []), b.exo.id));
+    assert.ok(s.totalMin <= 60, `${l} : ${s.totalMin} min`);
+    const seen = all(s).map(b => b.exo.id);
+    assert.equal(new Set(seen).size, seen.length);
+    for (const b of s.main) for (const m of b.exo.muscles) vol[m] = (vol[m] || 0) + b.sets * (m === b.exo.primaryMuscle ? 1 : 0.5);
+  }
+  for (const m of ["jambes", "fessiers", "pectoraux", "dos"]) assert.ok(vol[m] >= 10, `${m} : ${vol[m]}`);
+});
+
+test("type de charge : salle, kettlebell, poids du corps", () => {
+  const by = id => allExercises().find(e => e.id === id);
+  assert.equal(loadKind(by("leg-press")), "gym");
+  assert.equal(loadKind(by("kb-row")), "kb");
+  assert.equal(loadKind(by("push-up")), null);
+  assert.equal(isWeighted(by("trx-row")), false);
+  for (const e of allExercises()) for (const q of e.equipment || []) assert.ok(q in EQUIPMENT_LABELS, `${e.id} : ${q}`);
 });

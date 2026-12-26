@@ -36,11 +36,12 @@ const DEFAULT_STATE = {
   },
   goals: [],            // groupes musculaires cibles (ex: ["dos", "mobilite-genou"])
   equipment: [],        // cles materiel (kettlebell, elastique, poignees, barre-traction)
+  gymEquipment: [],     // materiel de la salle (halteres, machines...) : utilise quand settings.place = "salle"
   pantry: [],           // inventaire cuisine (cles ingredients dispo)
   exoState: {},         // progression par exo : id -> {reps, work, weight, prReps, prWork, prWeight, lastRpe}
   titles: [],           // titres debloques (ids)
   activeSession: null,  // seance en cours (mise en pause) : { session, index, savedAt }
-  settings: { sound: true, vibration: true, autoBackup: true, showImages: true, hiddenExo: {}, kettlebellOnly: false, kbWeights: [8, 12, 16], zones: [], prices: {} }, // prices : prix des courses corriges (cle produit -> euros) ; chrono + backup + visuels + muscu (kettlebellOnly : ne generer que des exos kettlebell ; kbWeights : paliers de charge possedes)
+  settings: { sound: true, vibration: true, autoBackup: true, showImages: true, hiddenExo: {}, kettlebellOnly: false, kbWeights: [8, 12, 16], zones: [], prices: {}, place: "maison", gymName: "" }, // place : ou se fait la seance (maison | salle) ; gymName : nom libre de la salle // prices : prix des courses corriges (cle produit -> euros) ; chrono + backup + visuels + muscu (kettlebellOnly : ne generer que des exos kettlebell ; kbWeights : paliers de charge possedes)
   stats: { force: 5, mobilite: 5, endurance: 5, core: 5, discipline: 5 },
   xp: 0,
   energy: 100,          // 0-100, recuperation simulee
@@ -163,6 +164,8 @@ function sanitizeEntry(h) {
         actualReps: numOr(e.actualReps, MAX.reps),
         actualWork: numOr(e.actualWork, MAX.work),
         weight: numOr(e.weight, MAX.weight),
+        // kb : kettlebell ; gym : machine/halteres/barre ; lest : poids ajoute au poids du corps
+        load: ["kb", "gym", "lest"].includes(e.load) ? e.load : null,
         rpe: RPE_WORDS.includes(e.rpe) ? e.rpe : null
       }))
   };
@@ -277,6 +280,7 @@ function mergeDefaults(saved) {
   s.profile.heightCm = numOr(s.profile.heightCm, 260);
   s.goals = strArray(saved.goals);
   s.equipment = strArray(saved.equipment);
+  s.gymEquipment = strArray(saved.gymEquipment);
   s.pantry = strArray(saved.pantry);
   s.titles = strArray(saved.titles);
   s.stats = Object.assign({}, DEFAULT_STATE.stats, saved.stats && typeof saved.stats === "object" ? saved.stats : {});
@@ -288,6 +292,8 @@ function mergeDefaults(saved) {
     ? s.settings.kbWeights.map(w => numOr(w, MAX.weight)).filter(w => w > 0).sort((a, b) => a - b)
     : DEFAULT_STATE.settings.kbWeights.slice();
   s.settings.zones = strArray(s.settings.zones).filter(z => z === "epaule" || z === "genou");
+  s.settings.place = s.settings.place === "salle" ? "salle" : "maison";
+  s.settings.gymName = strOr(s.settings.gymName, "").trim().slice(0, 40);
   const rawPrices = s.settings.prices && typeof s.settings.prices === "object" ? s.settings.prices : {};
   s.settings.prices = {};
   for (const k of Object.keys(rawPrices)) {
@@ -319,6 +325,19 @@ function mergeDefaults(saved) {
 }
 
 export function getSettings() { return getState().settings; }
+
+// Materiel disponible pour la seance du jour : celui de la salle ou celui de la maison
+export function activeEquipment() {
+  const s = getState();
+  return s.settings.place === "salle" ? s.gymEquipment : s.equipment;
+}
+
+// Cran de charge suivant a la salle : ~5 % arrondi au cran usuel (2 kg sous 40 kg, sinon 2,5 kg)
+export function gymStep(weight) {
+  if (!(weight > 0)) return 2;
+  if (weight < 40) return 2;
+  return Math.max(2.5, Math.round(weight * 0.05 / 2.5) * 2.5);
+}
 export function setSetting(key, value) { const s = getState(); s.settings[key] = value; saveState(); }
 
 export function getExoState(id) {
@@ -544,17 +563,32 @@ function progressEntry(exoState, entry) {
       let next = e.rpe === "facile" ? base + 2 : e.rpe === "correct" ? base + 1 : base;
       next = clampN(next, 5, 40);
       st.reps = next;
-      if (e.weight != null) st.weight = e.weight;
+      if (e.load === "lest" && !e.weight) delete st.weight; // lest retire (champ vide ou 0)
+      else if (e.weight != null) st.weight = e.weight;
+      const kbLoad = e.weight != null && (e.load === "kb" || e.load == null);
       const tiers = (getState().settings.kbWeights || []).slice().sort((a, b) => a - b);
-      const idx = e.weight != null ? tiers.indexOf(e.weight) : -1;
+      const idx = kbLoad ? tiers.indexOf(e.weight) : -1;
       const nextW = idx >= 0 && idx < tiers.length - 1 ? tiers[idx + 1] : null;
-      if (e.weight != null && e.rpe === "facile" && next >= 18 && nextW) {
+      const gymTop = e.load === "gym" && e.weight != null &&
+        ((e.rpe === "facile" && base >= 10) || (e.rpe === "correct" && base >= 12));
+      if (e.load === "gym" && e.weight != null && (gymTop || next > 12)) {
+        // Salle : double progression. Haut de la fourchette (12 reps, ou 10 avec de la marge) =
+        // on monte la charge d'un cran et on repart a 8 reps ; sinon on reste sous 12 reps.
+        if (gymTop) {
+          const up = Math.round((e.weight + gymStep(e.weight)) * 10) / 10;
+          st.weight = up; st.reps = 8;
+          changes.push({ name: e.name, note: `passe a ${up} kg (ou le cran le plus proche), 8 reps` });
+        } else {
+          st.reps = 12;
+          if (prev !== 12) changes.push({ name: e.name, from: prev, to: 12, unit: "reps" });
+        }
+      } else if (kbLoad && e.rpe === "facile" && next >= 18 && nextW) {
         // Suggere le PROCHAIN poids reellement possede (settings.kbWeights, ex. [8,12,16]) plutot
         // qu'un "cran superieur" abstrait — l'utilisateur sait quelle kettlebell prendre.
         st.reps = 8; // base raisonnable sur la NOUVELLE charge
         st.weight = nextW;
         changes.push({ name: e.name, note: `passe au ${nextW} kg` });
-      } else if (e.weight != null && e.rpe === "facile" && next >= 18) {
+      } else if (kbLoad && e.rpe === "facile" && next >= 18) {
         // Plus lourde kettlebell possedee : remettre les reps a 8 creait une dent de scie sans fin
         // (8,10,12,14,16,8...) donc un gain NUL. On garde les reps et on ajoute de la difficulte :
         // gilet leste pour le bas du corps, sinon tempo lent.

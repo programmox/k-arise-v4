@@ -46,7 +46,7 @@ function obStep1() {
 }
 function obStep2() {
   const goalChips = GOAL_CHOICES.map(g => `<span class="chip" data-goal="${g}"><i class="ti ti-flame ic"></i>${esc(MUSCLE_LABELS[g] || g)}</span>`).join("");
-  const equipChips = Object.entries(EQUIPMENT_LABELS).map(([k, v]) => `<span class="chip" data-equip="${k}"><i class="ti ${v.icon} ic"></i>${esc(v.label)}</span>`).join("");
+  const equipChips = Object.entries(EQUIPMENT_LABELS).filter(([, v]) => v.where !== "salle").map(([k, v]) => `<span class="chip" data-equip="${k}"><i class="ti ${v.icon} ic"></i>${esc(v.label)}</span>`).join("");
   return `<div class="hint mb8">Ce que tu veux travailler.</div><div class="chips" id="ob-goals">${goalChips}</div>
     <div class="section-label mt16">MATERIEL DISPONIBLE</div><div class="hint mb8">Coche ce que tu as. Le reste se fera au poids du corps.</div><div class="chips" id="ob-equip">${equipChips}</div>`;
 }

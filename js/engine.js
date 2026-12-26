@@ -9,14 +9,32 @@ export const MUSCLE_LABELS = {
   "mobilite-hanche": "Mobilite hanche", cardio: "Cardio", core: "Core"
 };
 
+// where : ou ce materiel se trouve d'habitude (maison, salle, les deux) — sert a l'affichage
 export const EQUIPMENT_LABELS = {
-  kettlebell: { label: "Kettlebell", icon: "ti-kettlebell" },
-  elastique: { label: "Elastiques", icon: "ti-rotate" },
-  poignees: { label: "Poignees / parallettes", icon: "ti-grip-horizontal" },
-  "barre-traction": { label: "Barre de traction", icon: "ti-minus" },
-  banc: { label: "Banc de musculation", icon: "ti-armchair" },
-  gilet: { label: "Gilet leste", icon: "ti-shirt" }
+  kettlebell: { label: "Kettlebell", icon: "ti-kettlebell", where: "both" },
+  elastique: { label: "Elastiques", icon: "ti-rotate", where: "both" },
+  poignees: { label: "Poignees / parallettes", icon: "ti-grip-horizontal", where: "maison" },
+  "barre-traction": { label: "Barre de traction", icon: "ti-minus", where: "both" },
+  banc: { label: "Banc de musculation", icon: "ti-armchair", where: "both" },
+  gilet: { label: "Gilet leste", icon: "ti-shirt", where: "maison" },
+  halteres: { label: "Halteres", icon: "ti-barbell", where: "salle" },
+  barre: { label: "Barre et disques", icon: "ti-barbell", where: "salle" },
+  rack: { label: "Cage a squat", icon: "ti-box", where: "salle" },
+  "presse-cuisses": { label: "Presse a cuisses", icon: "ti-weight", where: "salle" },
+  "leg-curl": { label: "Leg curl", icon: "ti-weight", where: "salle" },
+  "leg-extension": { label: "Leg extension", icon: "ti-weight", where: "salle" },
+  "chest-press": { label: "Presse pectoraux", icon: "ti-weight", where: "salle" },
+  "tirage-vertical": { label: "Tirage vertical", icon: "ti-weight", where: "salle" },
+  poulie: { label: "Poulies (vis-a-vis)", icon: "ti-arrows-vertical", where: "salle" },
+  trx: { label: "TRX / sangles", icon: "ti-link", where: "salle" }
 };
+
+// Salle complete type (charges libres + machines guidees + poulies) : point de depart, a corriger sur place
+export const GYM_PRESET = ["halteres", "barre", "rack", "banc", "kettlebell", "barre-traction", "trx",
+  "presse-cuisses", "leg-curl", "leg-extension", "chest-press", "tirage-vertical", "poulie"];
+
+// Materiel qui porte une charge reglable au kilo pres (machines, halteres, barre, poulies)
+const GYM_LOAD = new Set(["halteres", "barre", "presse-cuisses", "leg-curl", "leg-extension", "chest-press", "tirage-vertical", "poulie"]);
 
 // ---------- Zones sensibles ----------
 export const ZONES = { epaule: "Epaule", genou: "Genou / jambes" };
@@ -48,26 +66,30 @@ function rehabExos(zones, strict, equipment, perZone, variant) {
 }
 
 // ---------- Programme prise de muscle A / B / C (bloc de 8 semaines, ~80 % kettlebell + gilet) ----------
-// ids : premier exo faisable et sans risque ; load : palier kettlebell (0 leger, 1 moyen, 2 lourd)
+// ids : premier exo faisable et sans risque, dans l'ordre (les variantes salle en tete : sans
+// ce materiel elles sont ignorees et la version maison prend le relais).
+// load : palier kettlebell (0 leger, 1 moyen, 2 lourd) ; gymOnly : creneau ajoute seulement a la salle.
 // Volume vise par semaine (3 seances, chaque muscle 3 fois) : environ 12 series dures pour
 // cuisses, fessiers/ischios, pectoraux et dos ; 6 pour epaules (deltoides) et triceps ; 3+ pour
 // biceps (plus les rowings). Repere : au moins 10 series par muscle et par semaine, gains
 // croissants jusqu'a ~20 (ACSM 2026, meta-regression Pelland 2024). Series a 1-3 reps de l'echec :
 // avec des charges legeres, c'est la proximite de l'echec qui fait grossir le muscle (Lopez 2021).
-const P = (ids, sets, load, fromWeek) => ({ ids, sets, load, fromWeek });
+const P = (ids, sets, load, fromWeek, gymOnly) => ({ ids, sets, load, fromWeek, gymOnly });
 export const PROGRAM = {
-  A: [P(["box-squat", "kb-goblet-squat", "split-squat"], 4, 2), P(["kb-rdl", "glute-bridge"], 3, 2),
-      P(["push-up"], 3), P(["kb-row", "band-row"], 4, 2), P(["kb-lateral-raise", "band-face-pull"], 3, 0),
-      P(["kb-skull-crusher", "close-grip-push-up"], 2, 0), P(["calf-raise"], 3), P(["dead-bug"], 2)],
-  B: [P(["bulgarian-split-squat", "split-squat", "wall-sit"], 3, 0), P(["hip-thrust", "glute-bridge"], 3, 2),
-      P(["kb-floor-press", "push-up"], 3, 1), P(["kb-row", "band-row"], 3, 2), P(["kb-curl"], 3, 1),
-      P(["close-grip-push-up", "kb-skull-crusher"], 2, 0), P(["calf-raise"], 2), P(["side-plank", "dead-bug"], 2),
-      P(["band-external-rotation", "er-isometric"], 2)],
-  C: [P(["step-up", "split-squat", "wall-sit"], 3), P(["kb-goblet-squat", "box-squat"], 2, 2),
+  A: [P(["leg-press", "box-squat", "kb-goblet-squat", "split-squat"], 4, 2), P(["db-rdl", "kb-rdl", "glute-bridge"], 3, 2),
+      P(["db-bench-press", "push-up"], 3), P(["lat-pulldown", "kb-row", "band-row"], 4, 2),
+      P(["db-lateral-raise", "kb-lateral-raise", "band-face-pull"], 3, 0),
+      P(["cable-pushdown", "kb-skull-crusher", "close-grip-push-up"], 2, 0), P(["leg-press-calf", "calf-raise"], 3), P(["dead-bug"], 2)],
+  B: [P(["bulgarian-split-squat", "split-squat", "wall-sit"], 3, 0), P(["barbell-hip-thrust", "hip-thrust", "glute-bridge"], 3, 2),
+      P(["leg-curl"], 2, null, null, true),
+      P(["chest-press-machine", "kb-floor-press", "push-up"], 3, 1), P(["db-row", "kb-row", "band-row"], 3, 2), P(["db-curl", "kb-curl"], 3, 1),
+      P(["close-grip-push-up", "kb-skull-crusher"], 2, 0), P(["leg-press-calf", "calf-raise"], 2), P(["pallof-press", "side-plank", "dead-bug"], 2),
+      P(["cable-external-rotation", "band-external-rotation", "er-isometric"], 2)],
+  C: [P(["step-up", "split-squat", "wall-sit"], 3), P(["db-goblet-squat", "kb-goblet-squat", "box-squat"], 2, 2),
       P(["kb-sl-rdl", "kb-rdl", "glute-bridge"], 3, 1), P(["kb-swing", "glute-bridge"], 3, 1),
-      P(["nordic-assisted"], 2, null, 5), P(["push-up"], 3), P(["kb-row", "band-row"], 3, 2),
-      P(["kb-lateral-raise", "band-face-pull"], 3, 0), P(["suitcase-carry"], 2, 2),
-      P(["band-face-pull", "scap-push-up"], 2)]
+      P(["nordic-assisted"], 2, null, 5), P(["incline-db-press", "push-up"], 3), P(["seated-cable-row", "kb-row", "band-row"], 3, 2),
+      P(["cable-lateral-raise", "db-lateral-raise", "kb-lateral-raise", "band-face-pull"], 3, 0), P(["suitcase-carry"], 2, 2),
+      P(["cable-face-pull", "band-face-pull", "scap-push-up"], 2)]
 };
 
 const WEEK_MS = 7 * 86400000;
@@ -90,13 +112,15 @@ export function buildProgramSession(letter, { equipment = [], profile, exoState 
     if (slot.fromWeek && total < slot.fromWeek) return;
     const known = slot.ids.map(id => allExercises().find(e => e.id === id)).filter(Boolean);
     const exo = known.find(e => equipmentOk(e, equipment) && isSafe(e, zones, strict) && !main.some(b => b.exo === e));
+    if (!exo && slot.gymOnly) return; // creneau bonus de salle : rien a signaler a la maison
     if (!exo) { skipped.push(known[0] ? known[0].name : slot.ids[0]); return; }
     if (used.has(exo.id)) return; // deja fait a l'echauffement
     let sets = slot.sets;
     if (week >= 5 && week <= 7 && i < 2) sets++;
     if (week === 8) sets = Math.ceil(sets / 2);
     const b = makeBlock(exo, sets, bm, exoState);
-    if (b.weighted && b.weight == null && slot.load != null && kbWeights.length) {
+    // Palier kettlebell seulement pour la kettlebell : une machine ou des halteres a "16 kg" n'a aucun sens
+    if (loadKind(exo) === "kb" && b.weight == null && slot.load != null && kbWeights.length) {
       const tiers = kbWeights.slice().sort((a, c) => a - c);
       b.weight = tiers[Math.round(slot.load / 2 * (tiers.length - 1))];
       b.doseText = doseText(exo, sets, b.reps, b.work, b.weight);
@@ -172,8 +196,15 @@ export function effectiveMaxLevel(profile) {
   return lvl;
 }
 
+// "gym" : charge reglable (machine, halteres, barre, poulie) ; "kb" : kettlebell ; null : poids du corps
+export function loadKind(exo) {
+  const eq = (exo && exo.equipment) || [];
+  if (eq.some(q => GYM_LOAD.has(q))) return "gym";
+  return eq.includes("kettlebell") ? "kb" : null;
+}
+
 export function isWeighted(exo) {
-  return !!(exo.equipment && exo.equipment.includes("kettlebell"));
+  return loadKind(exo) != null;
 }
 
 // Dose effective : benchmarks d'abord, puis surcharge progressive reelle (prioritaire)

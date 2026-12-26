@@ -1,6 +1,6 @@
 // K-Arise - quete express : config, apercu, lecteur chrono, bilan, fin
-import { getState, recoveryAdvice, recordSession, setActiveSession, getActiveSession, clearActiveSession, muscleDebt, interferenceForLegs, setSetting } from "./store.js";
-import { loadExercises, buildSession, toPhaseSequence, videoUrl, exoImageUrl, MUSCLE_LABELS, EQUIPMENT_LABELS, GOAL_CHOICES, stretchesForMuscles, ZONES, buildProgramSession, programStatus } from "./engine.js";
+import { getState, recoveryAdvice, recordSession, setActiveSession, getActiveSession, clearActiveSession, muscleDebt, interferenceForLegs, setSetting, activeEquipment } from "./store.js";
+import { loadExercises, buildSession, toPhaseSequence, videoUrl, exoImageUrl, MUSCLE_LABELS, EQUIPMENT_LABELS, GOAL_CHOICES, stretchesForMuscles, ZONES, buildProgramSession, programStatus, loadKind } from "./engine.js";
 import { PhaseTimer, fmt } from "./timer.js";
 import { app, esc, toast, panel, go, navTo, setHeader, showSystemEvents, stepper, exoFigure, syncFigure, exoThumb, closeDemo } from "./ui.js";
 import { keepAwake, releaseAwake } from "./wakelock.js";
@@ -30,11 +30,26 @@ export function renderExpress() {
   const progButtons = ["A", "B", "C"].map(l =>
     `<button class="btn ${l === prog.next ? "green-btn" : "ghost"}" data-prog="${l}">SEANCE ${l}</button>`).join("");
 
+  const atGym = s.settings.place === "salle";
+  const gymLabel = s.settings.gymName || "Salle";
+  const placeHint = atGym
+    ? (s.gymEquipment.length
+        ? `Seances calees sur le materiel de ta salle (${s.gymEquipment.length} elements coches).`
+        : 'Aucun materiel de salle coche : <a href="#equipment">remplis l\'inventaire de ta salle</a>.')
+    : "Seances calees sur ton materiel de la maison.";
+
   let autoProg = sessionStorage.getItem("karise_prog");
   sessionStorage.removeItem("karise_prog");
   const tab = prefill ? "free" : (autoProg ? "prog" : (sessionStorage.getItem("karise_extab") || "prog"));
 
   app().innerHTML = panel(`
+    <div class="section-label"><i class="ti ti-map-pin"></i> OU T'ENTRAINES-TU ?</div>
+    <div class="seg" role="radiogroup" aria-label="Lieu de la seance" id="ex-place">
+      <button type="button" role="radio" data-place="maison" aria-checked="${!atGym}">MAISON</button>
+      <button type="button" role="radio" data-place="salle" aria-checked="${atGym}">${esc(gymLabel.toUpperCase())}</button>
+    </div>
+    <div class="hint faint">${placeHint}</div>
+  `) + panel(`
     <div class="section-label"><i class="ti ti-shield"></i> ZONES A MENAGER</div>
     <div class="chips" id="ex-zones">${zoneChips}</div>
     <div class="hint faint">Exercices a risque retires, renforcement cible ajoute. Ne remplace pas un avis medical.</div>
@@ -46,7 +61,9 @@ export function renderExpress() {
   <div id="ex-tab-prog" role="tabpanel" aria-labelledby="tab-prog"${tab === "prog" ? "" : " hidden"}>${panel(`
     <div class="section-label"><i class="ti ti-calendar"></i> RENFORCEMENT &middot; SEMAINE ${prog.week}/8</div>
     <div class="hint mb12">3 seances par semaine, jamais deux jours de suite. Prochaine : ${prog.next}.${prog.week === 8 ? " Semaine allegee." : ""}</div>
-    <div class="hint faint mb12">Chaque serie : arrete-toi quand il te reste 1 a 3 reps en reserve. Avec des kettlebells legeres, c'est ce qui fait grossir le muscle.</div>
+    <div class="hint faint mb12">${atGym
+      ? "Chaque serie : prends une charge qui te laisse 1 a 3 reps en reserve entre 8 et 12 reps. Quand tu depasses 12, le Systeme te fait monter d'un cran."
+      : "Chaque serie : arrete-toi quand il te reste 1 a 3 reps en reserve. Avec des kettlebells legeres, c'est ce qui fait grossir le muscle."}</div>
     <div class="btn-row" id="ex-prog">${progButtons}</div>
   `)}</div>
   <div id="ex-tab-free" role="tabpanel" aria-labelledby="tab-free"${tab === "free" ? "" : " hidden"}>` + panel(`
@@ -78,6 +95,13 @@ export function renderExpress() {
       document.getElementById("ex-result").innerHTML = "";
     }));
 
+  app().querySelectorAll("#ex-place [data-place]").forEach(b =>
+    b.addEventListener("click", () => {
+      if (b.getAttribute("aria-checked") === "true") return;
+      setSetting("place", b.dataset.place);
+      renderExpress(); // textes, materiel et apercu dependent du lieu
+    }));
+
   app().querySelectorAll("#ex-targets .chip").forEach(chip =>
     chip.addEventListener("click", () => chip.classList.toggle("on")));
 
@@ -91,7 +115,7 @@ export function renderExpress() {
   app().querySelectorAll("#ex-prog button").forEach(b =>
     b.addEventListener("click", async () => {
       await loadExercises();
-      const session = buildProgramSession(b.dataset.prog, { equipment: s.equipment, profile: s.profile,
+      const session = buildProgramSession(b.dataset.prog, { equipment: activeEquipment(), profile: s.profile,
         exoState: s.exoState, zones: s.settings.zones, history: s.history, kbWeights: s.settings.kbWeights });
       window.__karise_session = session;
       renderSessionPreview(session, recoveryAdvice(session.targets));
@@ -114,7 +138,7 @@ export function renderExpress() {
     btn.disabled = true; btn.innerHTML = '<i class="ti ti-loader-2"></i> GENERATION...';
     try {
       await loadExercises();
-      const session = buildSession({ targets, minutes, equipment: s.equipment, profile: s.profile, exoState: s.exoState, kettlebellOnly: s.settings.kettlebellOnly, variant: genVariant, zones: s.settings.zones, history: s.history });
+      const session = buildSession({ targets, minutes, equipment: activeEquipment(), profile: s.profile, exoState: s.exoState, kettlebellOnly: s.settings.kettlebellOnly, variant: genVariant, zones: s.settings.zones, history: s.history });
       session.requestedMin = minutes;
       let advice = recoveryAdvice(targets);
       // interference course -> muscu : une course de qualite < 24h charge deja les jambes
@@ -191,6 +215,7 @@ function renderSessionPreview(session, advice) {
     ${(session.skipped || []).length ? `<div class="hint orange mb12">Retire (materiel ou zone sensible) : ${session.skipped.map(esc).join(", ")}.</div>` : ""}
     ${adviceBanner(advice)}
     <div class="hint mb12">Cibles : ${session.targets.map(t => esc(MUSCLE_LABELS[t] || t)).join(", ")}. Echauffement inclus.</div>
+    ${session.main.some(b => loadKind(b.exo) === "gym" && b.weight == null) ? '<div class="hint faint mb12"><i class="ti ti-weight"></i> Pas encore de charge connue sur certains exos : fais une serie d\'essai, garde le poids qui te laisse 1 a 3 reps en reserve et note-le au bilan. La prochaine fois, il sera propose.</div>' : ""}
     ${session.limited ? `<div class="hint orange mb12"><i class="ti ti-alert-triangle"></i> Seance plus courte que demandee (~${session.totalMin} min${session.requestedMin ? " sur " + session.requestedMin : ""}) : ton materiel et ces cibles n'offrent pas assez d'exercices. Coche d'autres zones, ajoute du materiel dans Profil &gt; Inventaire, ou enchaine un 2e tour.</div>` : ""}
     ${session.warmup.length ? `<div class="section-label faint">ECHAUFFEMENT</div>${session.warmup.map((b, i) => exerciseCard(b, i + 1)).join("")}` : ""}
     <div class="section-label faint mt12">SEANCE</div>
@@ -399,8 +424,9 @@ export function renderBilan(session, realMin) {
     const e = b.exo;
     let inputs;
     if (e.type === "reps") {
-      const w = b.weighted
-        ? `<div style="flex:1"><label class="field">Charge (kg)</label>${stepper(`log-w-${i}`, b.weight ?? "", 0.5)}</div>`
+      // Poids du corps : champ "Lest" seulement si un lest a deja ete note (sinon le bilan reste simple)
+      const w = b.weighted || b.weight != null
+        ? `<div style="flex:1"><label class="field">${b.weighted ? "Charge (kg)" : "Lest (kg)"}</label>${stepper(`log-w-${i}`, b.weight ?? "", loadKind(e) === "gym" ? 2.5 : 0.5)}</div>`
         : "";
       inputs = `<div class="row gap12 mt8">
         <div style="flex:1"><label class="field">Reps faites / serie</label>${stepper(`log-reps-${i}`, b.reps, 1)}</div>${w}</div>`;
@@ -447,10 +473,11 @@ export function renderBilan(session, realMin) {
       const e = b.exo;
       const rpe = app().querySelector(`.rpe[data-i="${i}"] .chip.on`)?.dataset.rpe || "correct";
       const entry = { id: e.id, name: e.name, primaryMuscle: e.primaryMuscle, sets: b.sets,
-        type: e.type, weighted: b.weighted, rpe, plannedReps: b.reps, plannedWork: b.work };
+        type: e.type, weighted: b.weighted, load: loadKind(e), rpe, plannedReps: b.reps, plannedWork: b.work };
       if (e.type === "reps") {
         entry.actualReps = Math.round(num(`log-reps-${i}`, b.reps));
         if (b.weighted) { const w = num(`log-w-${i}`, NaN); entry.weight = isNaN(w) ? null : w; }
+        else if (b.weight != null) { const w = num(`log-w-${i}`, 0); entry.weight = w > 0 ? w : 0; entry.load = "lest"; }
       } else {
         entry.actualWork = Math.round(num(`log-work-${i}`, b.work));
       }

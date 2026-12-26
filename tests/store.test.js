@@ -245,3 +245,81 @@ test("KB : charge max atteinte sur un exo de jambes + gilet possede -> conseille
   assert.match(r.changes[0].note, /gilet/);
   assert.equal(store.getExoState("kb-goblet-squat").weight, 20);
 });
+
+// ---------- Salle : double progression, lest, lieu ----------
+const gymSession = (id, weight, reps, rpe, load = "gym") => ({
+  type: "libre", durationMin: 60,
+  exercises: [{ id, name: id, primaryMuscle: "jambes", sets: 3, type: "reps", actualReps: reps, weight, load, rpe }]
+});
+
+test("salle : 12 reps avec de la marge -> charge +1 cran, retour a 8 reps", () => {
+  const r = store.recordSession(gymSession("leg-press", 80, 12, "correct"));
+  const st = store.getExoState("leg-press");
+  assert.equal(st.weight, 85);
+  assert.equal(st.reps, 8);
+  assert.match(r.changes[0].note, /85 kg/);
+  store.recordSession(gymSession("db-curl", 12, 10, "facile"));
+  assert.equal(store.getExoState("db-curl").weight, 14);
+});
+
+test("salle : sous le haut de la fourchette -> meme charge, +1 rep, jamais au-dela de 12", () => {
+  store.recordSession(gymSession("lat-pulldown", 50, 9, "correct"));
+  let st = store.getExoState("lat-pulldown");
+  assert.equal(st.weight, 50);
+  assert.equal(st.reps, 10);
+  store.recordSession(gymSession("lat-pulldown", 50, 11, "dur"));
+  st = store.getExoState("lat-pulldown");
+  assert.equal(st.weight, 50);
+  assert.ok(st.reps <= 12);
+});
+
+test("salle : les paliers kettlebell ne s'appliquent pas aux machines", () => {
+  const s = store.getState();
+  s.settings.kbWeights = [8, 12, 16]; store.saveState();
+  const r = store.recordSession(gymSession("db-rdl", 12, 16, "dur"));
+  assert.equal(store.getExoState("db-rdl").weight, 12);
+  assert.ok(!r.changes.some(c => /16 kg|kettlebell/.test(c.note || "")));
+});
+
+test("lest sur un exo au poids du corps : note, sans palier kettlebell ni cran de salle", () => {
+  const s = store.getState();
+  s.settings.kbWeights = [8, 12, 16]; store.saveState();
+  const r = store.recordSession(gymSession("push-up", 8, 20, "facile", "lest"));
+  const st = store.getExoState("push-up");
+  assert.equal(st.weight, 8);
+  assert.equal(st.reps, 22);
+  assert.ok(!r.changes.some(c => /kg/.test(c.note || "")));
+});
+
+test("gymStep : 2 kg sous 40 kg, ~5 % au-dessus", () => {
+  assert.equal(store.gymStep(10), 2);
+  assert.equal(store.gymStep(80), 5);
+  assert.equal(store.gymStep(50), 2.5);
+});
+
+test("lieu : salle utilise le materiel de salle, valeurs fausses corrigees au chargement", () => {
+  const s = store.getState();
+  s.equipment = ["kettlebell"]; s.gymEquipment = ["halteres", "poulie"];
+  assert.deepEqual(store.activeEquipment(), ["kettlebell"]);
+  s.settings.place = "salle";
+  assert.deepEqual(store.activeEquipment(), ["halteres", "poulie"]);
+  store.saveState();
+  const raw = JSON.parse(localStorage.getItem("karise_save_v4"));
+  raw.settings.place = "ailleurs"; raw.settings.gymName = "x".repeat(99); raw.gymEquipment = ["halteres", 3];
+  raw.history = [{ date: new Date().toISOString(), type: "libre", exercises: [{ id: "leg-press", load: "bizarre", weight: 50 }, { id: "db-row", load: "gym", weight: 20 }] }];
+  localStorage.setItem("karise_save_v4", JSON.stringify(raw));
+  store.loadState();
+  const t = store.getState();
+  assert.equal(t.settings.place, "maison");
+  assert.equal(t.settings.gymName.length, 40);
+  assert.deepEqual(t.gymEquipment, ["halteres"]);
+  assert.equal(t.history[0].exercises[0].load, null);
+  assert.equal(t.history[0].exercises[1].load, "gym");
+});
+
+test("lest retire : champ vide -> plus de lest propose", () => {
+  store.recordSession(gymSession("push-up", 8, 15, "correct", "lest"));
+  assert.equal(store.getExoState("push-up").weight, 8);
+  store.recordSession(gymSession("push-up", 0, 15, "correct", "lest"));
+  assert.equal(store.getExoState("push-up").weight, undefined);
+});
