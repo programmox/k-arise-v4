@@ -79,9 +79,15 @@ export const GYM_GUIDE = {
   "pec-deck": {
     group: "haut", demo: "reverse-fly-machine",
     look: "Siege avec deux grands bras qui pivotent. Face au dossier : ecarte vers l'avant (pectoraux). Assis a l'envers, poitrine contre le dossier : oiseau (arriere d'epaule).",
-    works: "En oiseau : arriere des epaules et haut du dos.",
-    setup: ["Pour l'oiseau : assis face au dossier, poignees a hauteur d'epaules.", "Bras presque tendus, coudes souples.", "Ouvre jusqu'a l'alignement du corps, pas en arriere."],
+    works: "Ecarte (Pectoral Fly) : pectoraux. Oiseau (Rear Delt) : arriere des epaules et haut du dos.",
+    setup: ["Ecarte : dos au dossier, poignees a hauteur de poitrine, ferme les bras devant toi.", "Oiseau : poitrine contre le dossier, poignees a hauteur d'epaules, ouvre vers l'arriere.", "Coudes souples ; a l'ecarte, n'ouvre pas les bras derriere le buste."],
     shoulder: "L'oiseau est un des meilleurs exercices pour une epaule fragile. L'ecarte pecs (bras grands ouverts vers l'arriere) est plus risque."
+  },
+  "mollets-machine": {
+    group: "jambes", demo: "machine-calf-raise",
+    look: "Debout : epaulieres rembourrees sur les epaules et une marche sous l'avant des pieds. Assise : coussin pose sur les genoux. Dans les deux cas, tu montes sur la pointe des pieds.",
+    works: "Mollets (debout : gastrocnemien ; assis : soleaire, plus profond).",
+    setup: ["Avant du pied sur la marche, talons dans le vide.", "Regle la hauteur des epaulieres (ou du coussin) pour etre bien cale.", "Descends lentement, pause en bas, sans rebond."]
   },
   "traction-assistee": {
     group: "haut", demo: "assisted-pull-up", noDemo: true,

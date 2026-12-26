@@ -32,7 +32,7 @@ export function renderEquipment() {
       <button class="btn green-btn" id="eq-save"><i class="ti ti-check"></i> ENREGISTRER L'INVENTAIRE</button>
     `) +
     panel(`
-      <div class="section-label"><i class="ti ti-kettlebell"></i> KETTLEBELL</div>
+      <div class="section-label"><i class="ti ti-weight"></i> KETTLEBELL</div>
       <label class="field">Poids possedes (kg, separes par des virgules)</label>
       <input type="text" id="eq-kbweights" value="${esc(kbWeightsStr)}" placeholder="8, 12, 16" />
       <div class="hint faint mt8">Utilise pour te suggerer le prochain poids exact quand une charge devient trop facile.</div>

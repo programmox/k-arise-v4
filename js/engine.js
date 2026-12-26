@@ -11,7 +11,7 @@ export const MUSCLE_LABELS = {
 
 // where : ou ce materiel se trouve d'habitude (maison, salle, les deux) — sert a l'affichage
 export const EQUIPMENT_LABELS = {
-  kettlebell: { label: "Kettlebell", icon: "ti-kettlebell", where: "both" },
+  kettlebell: { label: "Kettlebell", icon: "ti-weight", where: "both" },
   elastique: { label: "Elastiques", icon: "ti-rotate", where: "both" },
   poignees: { label: "Poignees / parallettes", icon: "ti-grip-horizontal", where: "maison" },
   "barre-traction": { label: "Barre de traction", icon: "ti-minus", where: "both" },
@@ -30,10 +30,11 @@ export const EQUIPMENT_LABELS = {
   "machine-hip-thrust": { label: "Machine hip thrust", icon: "ti-weight", where: "salle" },
   "rowing-machine": { label: "Rowing machine (poitrine appuyee)", icon: "ti-weight", where: "salle" },
   "machine-epaules": { label: "Machine elevations laterales", icon: "ti-weight", where: "salle" },
-  "pec-deck": { label: "Oiseau / pec deck", icon: "ti-weight", where: "salle" },
+  "pec-deck": { label: "Pec deck (ecarte / oiseau)", icon: "ti-weight", where: "salle" },
   "traction-assistee": { label: "Traction assistee", icon: "ti-weight", where: "salle" },
   "banc-lombaires": { label: "Banc a lombaires 45 degres", icon: "ti-armchair", where: "salle" },
-  traineau: { label: "Traineau a pousser", icon: "ti-weight", where: "salle" }
+  traineau: { label: "Traineau a pousser", icon: "ti-weight", where: "salle" },
+  "mollets-machine": { label: "Machine a mollets", icon: "ti-weight", where: "salle" }
 };
 
 // Salle complete type (charges libres + machines guidees + poulies) : point de depart, a corriger sur place
@@ -43,7 +44,7 @@ export const GYM_PRESET = ["halteres", "barre", "rack", "banc", "kettlebell", "b
 // Materiel qui porte une charge reglable au kilo pres (machines, halteres, barre, poulies)
 // (la traction assistee n'y est pas : son contrepoids rend l'exercice plus facile, pas plus dur)
 const GYM_LOAD = new Set(["halteres", "barre", "presse-cuisses", "leg-curl", "leg-extension", "chest-press", "tirage-vertical", "poulie",
-  "machine-hip-thrust", "rowing-machine", "machine-epaules", "pec-deck", "traineau"]);
+  "machine-hip-thrust", "rowing-machine", "machine-epaules", "pec-deck", "traineau", "mollets-machine"]);
 
 // ---------- Zones sensibles ----------
 export const ZONES = { epaule: "Epaule", genou: "Genou / jambes" };

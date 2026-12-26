@@ -1,14 +1,21 @@
 // K-Arise - SEANCE LIBRE (logger une seance faite soi-meme : exos, series, reps, charge)
+// Type de seance (salle / kettlebell / poids du corps) -> liste visuelle filtree (animation + nom
+// francais + nom anglais ecrit sur la machine), recherche FR/EN, plusieurs charges par exercice
+// (montee en pyramide, echauffement).
 import { recordSession, getState } from "./store.js";
-import { loadExercises, allExercises, isWeighted, loadKind } from "./engine.js";
-import { app, esc, panel, go, toast, stepper } from "./ui.js";
+import { loadExercises, allExercises, isWeighted } from "./engine.js";
+import { LIBRE_MODES, exoMode, matchExo, groupExercises, libreEntries } from "./libre-logic.js";
+import { app, esc, panel, go, toast, exoThumb } from "./ui.js";
 import { renderFinish } from "./screen-session.js";
 
-// { exo, vals: { sets, reps, work, weight, rpe } } : les valeurs saisies survivent a l'ajout d'un exo
+// { exo, blocks: [{ sets, reps, work, weight, warm }], rpe }
 let libreList = [];
+let libreMode = null; // memorise pendant la session de l'app
+let durationTouched = false;
 
 export function renderLibre() {
   libreList = [];
+  durationTouched = false;
   app().innerHTML = panel(`
     <div class="center mb16"><div class="title-box" style="letter-spacing:3px">SEANCE LIBRE</div></div>
     <div id="libre-body"><div class="hint faint">Chargement des exercices...</div></div>
@@ -17,86 +24,182 @@ export function renderLibre() {
     document.getElementById("libre-body").innerHTML = '<div class="hint orange">Erreur de chargement.</div>');
 }
 
+function defaultMode() {
+  const st = getState().settings;
+  if (st.place === "salle") return "salle";
+  return (getState().equipment || []).includes("kettlebell") || st.kettlebellOnly ? "kb" : "pdc";
+}
+const defaultMin = mode => (mode === "salle" ? 60 : mode === "kb" ? 30 : 20);
+
 function buildLibreUI() {
-  const atGym = getState().settings.place === "salle";
-  const byName = (a, b) => a.name.localeCompare(b.name);
-  const ex = allExercises();
-  const group = (label, list) => list.length
-    ? `<optgroup label="${esc(label)}">${list.slice().sort(byName).map(e => `<option value="${e.id}">${esc(e.name)}</option>`).join("")}</optgroup>` : "";
-  const gym = group("Salle : machines, halteres, barre, poulies", ex.filter(e => loadKind(e) === "gym"));
-  const kb = group("Kettlebell", ex.filter(e => loadKind(e) === "kb"));
-  const body = group("Poids du corps et autres", ex.filter(e => loadKind(e) == null));
-  const opts = atGym ? gym + kb + body : kb + body + gym;
+  if (!libreMode) libreMode = defaultMode();
+  const seg = LIBRE_MODES.map(m =>
+    `<button type="button" data-mode="${m.id}" aria-pressed="${m.id === libreMode}"><i class="ti ${m.icon}"></i> ${m.label}</button>`).join("");
   document.getElementById("libre-body").innerHTML = `
-    <div class="hint mb12">Note une seance faite hors programme (salle, cours, perso) : exercice, series, reps et charge. Tes perfs comptent pour ta progression, tes stats et ton rang.</div>
-    <label class="field" for="libre-sel">Ajouter un exercice</label>
-    <div class="row gap8"><select id="libre-sel" style="flex:1">${opts}</select><button class="btn ghost" id="libre-add" aria-label="Ajouter l'exercice" style="width:auto;padding:10px 14px;margin:0"><i class="ti ti-plus"></i></button></div>
-    <div id="libre-items" class="mt16"></div>
-    <label class="field mt16">Duree totale (min)</label><input type="number" id="libre-min" value="${atGym ? 60 : 20}" min="1" />
+    <div class="hint mb12">Note une seance faite hors programme. Tes perfs comptent pour ta progression, tes stats et ton rang.</div>
+    <label class="field">Type de seance</label>
+    <div class="seg libre-seg" role="group" aria-label="Type de seance">${seg}</div>
+    <div id="libre-items"></div>
+    <button class="btn mt12" id="libre-open"><i class="ti ti-plus"></i> AJOUTER UN EXERCICE</button>
+    <label class="field mt16" for="libre-min">Duree totale (min)</label><input type="number" id="libre-min" value="${defaultMin(libreMode)}" min="1" inputmode="numeric" />
     <button class="btn green-btn mt16" id="libre-save"><i class="ti ti-check"></i> LOGGER LA SEANCE</button>
     <button class="btn ghost mt8" id="libre-cancel"><i class="ti ti-arrow-left"></i> Annuler</button>
   `;
-  document.getElementById("libre-add").addEventListener("click", () => {
-    const id = document.getElementById("libre-sel").value;
-    const exo = allExercises().find(e => e.id === id);
-    if (!exo) return;
-    readInputs();
-    const st = getState().exoState[exo.id] || {};
-    libreList.push({ exo, vals: {
-      sets: 3,
-      reps: st.reps ?? exo.defaultReps ?? 10,
-      work: st.work ?? exo.defaultWork ?? 30,
-      weight: exo.type === "reps" && st.weight != null ? st.weight : "",
-      rpe: "correct"
-    } });
-    renderLibreItems();
-  });
+  document.querySelectorAll(".libre-seg [data-mode]").forEach(b => b.addEventListener("click", () => {
+    libreMode = b.dataset.mode;
+    document.querySelectorAll(".libre-seg [data-mode]").forEach(x => x.setAttribute("aria-pressed", String(x === b)));
+    if (!durationTouched) document.getElementById("libre-min").value = defaultMin(libreMode);
+  }));
+  document.getElementById("libre-min").addEventListener("input", () => { durationTouched = true; });
+  document.getElementById("libre-open").addEventListener("click", openPicker);
   document.getElementById("libre-cancel").addEventListener("click", () => go("#express"));
   document.getElementById("libre-save").addEventListener("click", saveLibre);
   renderLibreItems();
 }
 
-const numIn = (id, def) => { const el = document.getElementById(id); if (!el) return def; const v = parseFloat(el.value); return isNaN(v) ? def : v; };
+// ---------- Choix de l'exercice (fiche plein ecran, visuelle) ----------
+let pickReturnFocus = null;
+function closePicker() {
+  const el = document.querySelector(".pick-sheet");
+  if (!el) return;
+  el.remove();
+  document.body.style.overflow = "";
+  if (pickReturnFocus && document.contains(pickReturnFocus)) pickReturnFocus.focus();
+  pickReturnFocus = null;
+}
 
+function pickRow(e) {
+  const n = libreList.filter(it => it.exo.id === e.id).length;
+  return `<div class="pick-row">
+    ${exoThumb(e)}
+    <button type="button" class="pick-main" data-add="${esc(e.id)}">
+      <span class="pick-name">${esc(e.name)}</span>
+      ${e.en ? `<span class="pick-en">${esc(e.en)}</span>` : ""}
+      ${n ? `<span class="pick-added"><i class="ti ti-check"></i> deja ajoute</span>` : ""}
+    </button>
+    <button type="button" class="pick-plus" data-add="${esc(e.id)}" aria-label="Ajouter ${esc(e.name)}"><i class="ti ti-plus"></i></button>
+  </div>`;
+}
+
+function pickListHTML(query) {
+  const all = allExercises();
+  const mode = libreMode;
+  const label = LIBRE_MODES.find(m => m.id === mode).label;
+  let list = all.filter(e => exoMode(e) === mode && matchExo(e, query));
+  let note = "";
+  if (!list.length && query) {
+    list = all.filter(e => matchExo(e, query));
+    note = list.length
+      ? `<div class="hint orange mb8">Rien en ${label} pour « ${esc(query)} ». Resultats dans les autres types :</div>`
+      : `<div class="hint faint">Aucun exercice pour « ${esc(query)} ». Essaie le nom ecrit sur la machine (ex. leg curl, chest press, low row) ou en francais (mollets, pectoraux).</div>`;
+    if (!list.length) return note;
+    return note + list.slice().sort((a, b) => a.name.localeCompare(b.name)).map(pickRow).join("");
+  }
+  return groupExercises(list, mode).map(g =>
+    `<div class="section-label mt12">${esc(g.label)}</div>${g.items.map(pickRow).join("")}`).join("");
+}
+
+function openPicker() {
+  closePicker();
+  pickReturnFocus = document.activeElement;
+  const label = LIBRE_MODES.find(m => m.id === libreMode).label;
+  const el = document.createElement("div");
+  el.className = "pick-sheet";
+  el.innerHTML = `<div class="pick-card" role="dialog" aria-modal="true" aria-labelledby="pick-title">
+    <div class="demo-head"><span class="system-tag">${esc(label)}</span>
+      <button type="button" class="tb-btn" data-pick-close aria-label="Fermer"><i class="ti ti-x"></i></button></div>
+    <h3 id="pick-title" class="demo-title">Choisis un exercice</h3>
+    <input type="text" id="pick-q" placeholder="Ex. leg curl, pec fly, mollets" autocomplete="off" aria-label="Chercher un exercice" />
+    <div class="hint faint mt8">Touche l'image pour voir le mouvement, touche le nom pour l'ajouter.</div>
+    <div id="pick-list"></div>
+  </div>`;
+  document.body.appendChild(el);
+  document.body.style.overflow = "hidden";
+  const listEl = el.querySelector("#pick-list");
+  const q = el.querySelector("#pick-q");
+  listEl.innerHTML = pickListHTML("");
+  q.addEventListener("input", () => { listEl.innerHTML = pickListHTML(q.value); });
+  el.addEventListener("click", ev => {
+    if (ev.target === el || ev.target.closest("[data-pick-close]")) { closePicker(); return; }
+    const add = ev.target.closest("[data-add]");
+    if (add) { addExo(add.dataset.add); closePicker(); }
+  });
+  el.querySelector("[data-pick-close]").focus();
+}
+document.addEventListener("keydown", e => { if (e.key === "Escape" && !document.querySelector(".demo-sheet")) closePicker(); });
+
+function addExo(id) {
+  const exo = allExercises().find(e => e.id === id);
+  if (!exo) return;
+  readInputs();
+  const st = getState().exoState[exo.id] || {};
+  libreList.push({ exo, rpe: "correct", blocks: [{
+    sets: 3,
+    reps: st.reps ?? exo.defaultReps ?? 10,
+    work: st.work ?? exo.defaultWork ?? 30,
+    weight: exo.type === "reps" && st.weight != null ? st.weight : "",
+    warm: false
+  }] });
+  renderLibreItems();
+  const cards = document.querySelectorAll("#libre-items .exo");
+  const last = cards[cards.length - 1];
+  if (last) last.scrollIntoView({ behavior: "smooth", block: "center" });
+}
+
+// ---------- Exercices ajoutes : une ligne par charge ----------
 // Recopie les champs a l'ecran dans libreList (avant un re-rendu ou l'enregistrement)
 function readInputs() {
   libreList.forEach((it, i) => {
-    if (!document.getElementById(`lb-sets-${i}`)) return;
-    it.vals.sets = numIn(`lb-sets-${i}`, it.vals.sets);
-    it.vals.reps = numIn(`lb-reps-${i}`, it.vals.reps);
-    it.vals.work = numIn(`lb-work-${i}`, it.vals.work);
-    const w = document.getElementById(`lb-w-${i}`);
-    if (w) it.vals.weight = w.value;
-    it.vals.rpe = document.querySelector(`.rpe[data-i="${i}"] .chip.on`)?.dataset.rpe || it.vals.rpe;
+    it.blocks.forEach((b, j) => {
+      const val = k => document.getElementById(`lb-${k}-${i}-${j}`);
+      if (!val("sets")) return;
+      const num = (k, def) => { const v = parseFloat(val(k)?.value); return isNaN(v) ? def : v; };
+      b.sets = num("sets", b.sets);
+      if (val("reps")) b.reps = num("reps", b.reps);
+      if (val("work")) b.work = num("work", b.work);
+      if (val("w")) b.weight = val("w").value;
+    });
+    it.rpe = document.querySelector(`.rpe[data-i="${i}"] .chip.on`)?.dataset.rpe || it.rpe;
   });
+}
+
+function blockRow(e, b, i, j) {
+  const cell = (k, v, label, mode) =>
+    `<input type="number" id="lb-${k}-${i}-${j}" value="${esc(String(v))}" min="0" inputmode="${mode}" aria-label="${label}" />`;
+  const perf = e.type === "reps"
+    ? `${cell("reps", b.reps, "Reps par serie", "numeric")}<span class="lb-x">@</span>${cell("w", b.weight, isWeighted(e) ? "Charge en kg" : "Lest en kg", "decimal")}`
+    : `${cell("work", b.work, "Secondes par serie", "numeric")}`;
+  return `<div class="lb-row">
+    ${cell("sets", b.sets, "Series", "numeric")}<span class="lb-x">&times;</span>${perf}
+    <button type="button" class="lb-warm" data-warm="${i}-${j}" aria-pressed="${!!b.warm}" title="Echauffement : ne compte pas pour la progression">ECHAUF.</button>
+    ${j > 0 ? `<button type="button" class="lb-del" data-del="${i}-${j}" aria-label="Retirer cette ligne"><i class="ti ti-trash"></i></button>` : `<span class="lb-del-sp"></span>`}
+  </div>`;
 }
 
 function renderLibreItems() {
   const host = document.getElementById("libre-items");
-  if (!libreList.length) { host.innerHTML = '<div class="hint faint">Aucun exercice ajoute.</div>'; return; }
+  if (!libreList.length) {
+    host.innerHTML = '<div class="hint faint mt12">Aucun exercice ajoute. Choisis le type de seance puis touche AJOUTER UN EXERCICE.</div>';
+    return;
+  }
   const exoState = getState().exoState;
-  host.innerHTML = libreList.map(({ exo: e, vals: v }, i) => {
-    let perf;
-    if (e.type === "reps") {
-      const weighted = isWeighted(e);
-      const label = weighted ? "Charge (kg)" : "Lest (kg, facultatif)";
-      perf = `<div class="row gap12 mt8">
-        <div style="flex:1"><label class="field">Reps / serie</label>${stepper(`lb-reps-${i}`, v.reps, 1)}</div>
-        <div style="flex:1"><label class="field">${label}</label>${stepper(`lb-w-${i}`, esc(String(v.weight)), weighted && loadKind(e) === "gym" ? 2.5 : 0.5)}</div>
-      </div>`;
-    } else {
-      perf = `<div class="mt8"><label class="field">Temps tenu (s) / serie</label>${stepper(`lb-work-${i}`, v.work, 5)}</div>`;
-    }
+  host.innerHTML = libreList.map(({ exo: e, blocks, rpe }, i) => {
+    const cols = e.type === "reps"
+      ? `<span>Series</span><span></span><span>Reps</span><span></span><span>${isWeighted(e) ? "Kg" : "Lest kg"}</span>`
+      : `<span>Series</span><span></span><span>Secondes</span>`;
     const st = exoState[e.id];
     const last = st && st.weight != null && e.type === "reps"
-      ? `<div class="hint faint mt8">Derniere charge notee : ${st.weight} kg. Objectif du jour : ${st.reps ?? v.reps} reps.</div>` : "";
-    const chip = (key, icon, txt) => `<span class="chip ${v.rpe === key ? "on" : ""}" data-rpe="${key}"><i class="ti ${icon}"></i> ${txt}</span>`;
-    return `<div class="exo">
-      <div class="exo-head"><span class="exo-name">${esc(e.name)}</span><button class="toggle-cues" data-rm="${i}" aria-label="Retirer ${esc(e.name)}"><i class="ti ti-x"></i></button></div>
-      <div class="mt8"><label class="field">Series</label>${stepper(`lb-sets-${i}`, v.sets, 1, 1)}</div>
-      ${perf}
+      ? `<div class="hint faint mt8">Derniere charge notee : ${st.weight} kg.</div>` : "";
+    const chip = (key, icon, txt) => `<span class="chip ${rpe === key ? "on" : ""}" data-rpe="${key}" role="button" tabindex="0"><i class="ti ${icon}"></i> ${txt}</span>`;
+    return `<div class="exo libre-exo${e.type === "reps" ? "" : " iso"}">
+      <div class="libre-head">${exoThumb(e)}
+        <div class="libre-names"><span class="exo-name">${esc(e.name)}</span>${e.en ? `<span class="pick-en">${esc(e.en)}</span>` : ""}</div>
+        <button class="toggle-cues" data-rm="${i}" aria-label="Retirer ${esc(e.name)}"><i class="ti ti-x"></i></button></div>
+      <div class="lb-cols">${cols}</div>
+      ${blocks.map((b, j) => blockRow(e, b, i, j)).join("")}
+      <button type="button" class="act mt8" data-addblock="${i}"><i class="ti ti-plus"></i> ${e.type === "reps" ? "Autre charge" : "Autre ligne"}</button>
       ${last}
-      <label class="field">Ressenti <span class="faint">(reps qu'il te restait)</span></label>
+      <label class="field">Ressenti des series lourdes <span class="faint">(reps qu'il te restait)</span></label>
       <div class="chips rpe" data-i="${i}">
         ${chip("facile", "ti-mood-smile", "Facile &middot; 4+")}
         ${chip("correct", "ti-flame", "Correct &middot; 2-3")}
@@ -107,38 +210,40 @@ function renderLibreItems() {
 
   host.querySelectorAll("[data-rm]").forEach(btn =>
     btn.addEventListener("click", () => { readInputs(); libreList.splice(parseInt(btn.dataset.rm), 1); renderLibreItems(); }));
+  host.querySelectorAll("[data-addblock]").forEach(btn => btn.addEventListener("click", () => {
+    readInputs();
+    const it = libreList[parseInt(btn.dataset.addblock)];
+    const prev = it.blocks[it.blocks.length - 1];
+    it.blocks.push({ ...prev, warm: false });
+    renderLibreItems();
+  }));
+  host.querySelectorAll("[data-del]").forEach(btn => btn.addEventListener("click", () => {
+    readInputs();
+    const [i, j] = btn.dataset.del.split("-").map(Number);
+    libreList[i].blocks.splice(j, 1);
+    renderLibreItems();
+  }));
+  host.querySelectorAll("[data-warm]").forEach(btn => btn.addEventListener("click", () => {
+    const [i, j] = btn.dataset.warm.split("-").map(Number);
+    const b = libreList[i].blocks[j];
+    b.warm = !b.warm;
+    btn.setAttribute("aria-pressed", String(b.warm));
+  }));
   host.querySelectorAll(".rpe").forEach(group =>
-    group.querySelectorAll(".chip").forEach(chip =>
-      chip.addEventListener("click", () => {
-        group.querySelectorAll(".chip").forEach(c => c.classList.remove("on"));
-        chip.classList.add("on");
-      })));
+    group.querySelectorAll(".chip").forEach(chip => {
+      const pick = () => { group.querySelectorAll(".chip").forEach(c => c.classList.remove("on")); chip.classList.add("on"); };
+      chip.addEventListener("click", pick);
+      chip.addEventListener("keydown", ev => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); pick(); } });
+    }));
 }
 
 function saveLibre() {
   if (!libreList.length) { toast("Ajoute au moins un exercice."); return; }
   readInputs();
-  const exercises = libreList.map(({ exo: e, vals: v }) => {
-    const sets = Math.max(1, Math.round(Number(v.sets) || 3));
-    const entry = { id: e.id, name: e.name, primaryMuscle: e.primaryMuscle, sets, type: e.type, weighted: isWeighted(e), rpe: v.rpe || "correct" };
-    if (e.type === "reps") {
-      entry.actualReps = Math.max(1, Math.round(Number(v.reps) || e.defaultReps || 10));
-      entry.plannedReps = entry.actualReps;
-      const w = parseFloat(v.weight);
-      if (!isNaN(w) && w > 0) {
-        entry.weight = w;
-        entry.weighted = true;
-        entry.load = loadKind(e) || "lest";
-      } else if (!isWeighted(e)) {
-        entry.weight = 0; entry.load = "lest"; // pas de lest aujourd hui : efface l ancien
-      }
-    } else {
-      entry.actualWork = Math.max(1, Math.round(Number(v.work) || e.defaultWork || 30));
-      entry.plannedWork = entry.actualWork;
-    }
-    return entry;
-  });
-  const durationMin = Math.max(1, Math.round(numIn("libre-min", 20)));
+  if (libreList.every(it => it.blocks.every(b => b.warm))) { toast("Tout est en echauffement : marque au moins une ligne comme serie de travail."); return; }
+  const exercises = libreEntries(libreList);
+  const el = document.getElementById("libre-min");
+  const durationMin = Math.max(1, Math.round(parseFloat(el && el.value) || defaultMin(libreMode)));
   const result = recordSession({ type: "libre", durationMin, exercises });
-  renderFinish(result, exercises.map(e => e.primaryMuscle));
+  renderFinish(result, [...new Set(exercises.map(e => e.primaryMuscle))]);
 }

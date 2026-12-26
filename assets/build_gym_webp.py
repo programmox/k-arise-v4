@@ -37,6 +37,9 @@ EXO = {
     "leg-press": "Leg_Press",
     "leg-press-calf": "Calf_Press_On_The_Leg_Press_Machine",
     "chest-press-machine": "Leverage_Chest_Press",
+    "pec-deck-fly": "Butterfly",
+    "decline-press-machine": "Leverage_Decline_Chest_Press",
+    "machine-calf-raise": "Standing_Calf_Raises",
 }
 # Machines a reconnaitre pour les EVITER (epaule fragile)
 AVOID = {
@@ -73,6 +76,9 @@ def build(mapping, outdir):
         print("ok", key, "<-", fid)
 
 
+# ids en option apres les 2 dossiers : ne refait que ceux-la (les autres webp restent intacts)
 if __name__ == "__main__":
-    build(EXO, sys.argv[1])
-    build(AVOID, sys.argv[2])
+    only = set(sys.argv[3:])
+    pick = lambda m: {k: v for k, v in m.items() if not only or k in only}
+    build(pick(EXO), sys.argv[1])
+    build(pick(AVOID), sys.argv[2])
