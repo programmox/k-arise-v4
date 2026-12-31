@@ -549,8 +549,15 @@ function progressEntry(exoState, entry) {
     if (!e || !e.id || !e.rpe) continue; // exo invalide ou non logge (echauffement)
     const st = Object.assign({}, exoState[e.id] || {});
 
+    // Exercice charge (machine, halteres, barre, kettlebell) : le record est la charge la plus lourde,
+    // avec les reps faites. Les reps a vide restent suivies (benchmarks) mais ne font pas un record.
+    const loaded = e.weight > 0 && (e.load === "gym" || e.load === "kb");
+    if (loaded && e.weight > (st.prWeight || 0)) {
+      prs.push({ name: e.name, label: `${e.weight} kg x ${e.actualReps ?? "?"}` });
+    }
     if (e.actualReps != null && e.actualReps > (st.prReps || 0)) {
-      st.prReps = e.actualReps; prs.push({ name: e.name, label: e.actualReps + " reps" });
+      st.prReps = e.actualReps;
+      if (!loaded) prs.push({ name: e.name, label: e.actualReps + " reps" });
     }
     if (e.actualWork != null && e.actualWork > (st.prWork || 0)) {
       st.prWork = e.actualWork; prs.push({ name: e.name, label: e.actualWork + "s" });
@@ -605,6 +612,8 @@ function progressEntry(exoState, entry) {
       } else if (e.rpe === "facile" && next >= 40) {
         changes.push({ name: e.name, note: "plafond de reps atteint : passe a une variante plus dure, ajoute du lest ou ralentis le tempo" });
       }
+    } else if ((e.type === "isometric" || e.type === "interval") && (e.actualWork || 0) > 120) {
+      st.work = e.actualWork; // cardio sur machine (escalier...) : on garde la duree faite, pas de palier de 2 min
     } else if (e.type === "isometric" || e.type === "interval") {
       const base = e.actualWork != null ? e.actualWork : (st.work || 30);
       const prev = st.work || base;
@@ -619,9 +628,11 @@ function progressEntry(exoState, entry) {
     st.lastRpe = e.rpe;
     exoState[e.id] = st;
   }
+  // plusieurs lignes de charge sur un meme exo : un seul record (le dernier, donc le plus lourd)
+  const prsOne = prs.filter((pr, i) => !prs.slice(i + 1).some(q => q.name === pr.name));
   const totalSets = exercises.reduce((a, e) => a + (e.sets || 1), 0);
-  const xp = 40 + totalSets * 12 + Math.round((entry.durationMin || 0) * 2) + prs.length * 25;
-  return { prs, changes, xp };
+  const xp = 40 + totalSets * 12 + Math.round((entry.durationMin || 0) * 2) + prsOne.length * 25;
+  return { prs: prsOne, changes, xp };
 }
 
 // XP d'un run : base + distance + duree + bonus PR d'allure (meilleure allure connue sur >= 3 km).
@@ -678,9 +689,12 @@ function buildEvents(before, after) {
 
 // Passe par le meme assainisseur que le chargement : bornes et nettoyage appliques A LA SOURCE
 // (une duree "1e400" saisie a la main donnait une XP infinie, donc un niveau qui ne convergeait pas)
+// session.date (facultatif) : seance notee apres coup ; jamais dans le futur
 function normalizeEntry(session) {
+  const now = Date.now();
+  const t = session.date ? new Date(session.date).getTime() : NaN;
   return sanitizeEntry({
-    date: new Date().toISOString(),
+    date: new Date(Number.isFinite(t) && t < now ? t : now).toISOString(),
     type: session.type || "express",
     durationMin: session.durationMin,
     program: session.program,
@@ -700,11 +714,12 @@ export function recordSession(session) {
 
   const entry = normalizeEntry(session);
   s.history.unshift(entry); // historique complet conserve (plus de troncature a 500 = perte de donnees)
+  // seance notee apres coup : remise a sa place chronologique (recent -> ancien), comme l'import Strava
+  if (s.history[1] && new Date(s.history[1].date) > new Date(entry.date)) s.history.sort((a, b) => new Date(b.date) - new Date(a.date));
 
   // prs/changes propres a CETTE seance : on rejoue l'historique anterieur pour obtenir l'etat juste avant
   const prevState = {};
-  const older = [...s.history].reverse(); // ancien -> recent ; le dernier est la nouvelle seance
-  older.pop();
+  const older = s.history.slice(s.history.indexOf(entry) + 1).reverse(); // ancien -> recent, seances anterieures seulement
   for (const en of older) progressEntry(prevState, en);
   const { prs, changes } = progressEntry(prevState, entry);
 
@@ -1230,7 +1245,10 @@ function bumpStatsFromSession(s, entry) {
     cardio: "endurance"
   };
   const hits = {};
+  const seen = new Set(); // un exo compte une fois, meme note en plusieurs lignes de charge
   for (const e of entry.exercises) {
+    if (seen.has(e.id)) continue;
+    seen.add(e.id);
     const stat = map[e.primaryMuscle];
     if (stat) hits[stat] = (hits[stat] || 0) + 1;
   }

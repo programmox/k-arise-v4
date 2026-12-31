@@ -3,9 +3,10 @@ import {
   getState, monthlyStats, recoveryStatus,
   updateSessionPerfs, deleteSession, trainingLoad, getRuns, weeklyRunVolume
 } from "./store.js";
-import { MUSCLE_LABELS, rebuildSession, loadExercises } from "./engine.js";
+import { MUSCLE_LABELS, rebuildSession, loadExercises, allExercises } from "./engine.js";
 import { app, esc, panel, go, toast, setHeader } from "./ui.js";
 import { renderSessionPlayer } from "./screen-session.js";
+import { exoProgress, groupSession, lineText, workInMinutes } from "./libre-logic.js";
 
 // Exercices logues (avec perfs) presents dans l'historique
 function loggedExos() {
@@ -17,15 +18,18 @@ function loggedExos() {
   return Object.entries(map);
 }
 
-// Serie temporelle d'un exercice (du plus ancien au plus recent)
+// Serie temporelle d'un exercice (du plus ancien au plus recent) : charge la plus lourde de chaque
+// seance si l'exo est charge (echauffement ignore), sinon reps / temps
 function exoSeries(exoId) {
-  const s = getState();
-  const out = [];
-  [...s.history].reverse().forEach(h => {
-    const e = h.exercises.find(x => x.id === exoId && (x.actualReps != null || x.actualWork != null));
-    if (e) out.push({ date: h.date, value: e.actualReps != null ? e.actualReps : e.actualWork, unit: e.actualReps != null ? "reps" : "s" });
-  });
-  return out;
+  return exoProgress(getState().history, exoId);
+}
+
+// Detail des dernieres seances d'un exo : chaque ligne series x reps @ charge
+function exoRecent(series) {
+  if (!series.length) return "";
+  return `<div class="section-label mt12">DERNIERES SEANCES</div>` + series.slice(-6).reverse().map(p => `
+    <div class="prog-day"><span class="dim">${new Date(p.date).toLocaleDateString("fr-FR", { day: "numeric", month: "short" })}</span>
+      <span class="prog-lines">${p.lines.map(l => `<span>${esc(l)}</span>`).join("")}</span></div>`).join("");
 }
 
 function progressionChart(series) {
@@ -199,7 +203,7 @@ export function renderSuivi() {
       ${s.history.length ? s.history.slice(0, 15).map((h, idx) => `
         <div class="row" data-edit="${idx}" style="cursor:pointer;padding:8px 0;border-bottom:1px solid var(--line)">
           <span class="dim" style="font-size:12px">${new Date(h.date).toLocaleDateString("fr-FR", { weekday: "short", day: "numeric", month: "short" })} &middot; ${esc(h.type)}</span>
-          <span class="faint" style="font-size:11px">${h.type === "run" && h.run ? `${h.run.distanceKm} km` : `${h.exercises.length} exos`} &middot; ${h.durationMin}min <i class="ti ti-chevron-right"></i></span>
+          <span class="faint" style="font-size:11px">${h.type === "run" && h.run ? `${h.run.distanceKm} km` : `${new Set(h.exercises.map(e => e.id)).size} exos`} &middot; ${h.durationMin}min <i class="ti ti-chevron-right"></i></span>
         </div>`).join("") : '<div class="hint faint">Aucune quete a corriger.</div>'}
     `) +
     (() => {
@@ -213,11 +217,14 @@ export function renderSuivi() {
     })();
 
   document.querySelectorAll("[data-edit]").forEach(row =>
-    row.addEventListener("click", () => renderSessionEdit(parseInt(row.dataset.edit))));
+    row.addEventListener("click", () => {
+      const idx = parseInt(row.dataset.edit);
+      loadExercises().catch(() => {}).finally(() => renderSessionEdit(idx)); // unites (minutes) connues avant le rendu
+    }));
 
   const progSel = document.getElementById("prog-sel");
   if (progSel) {
-    const drawProg = () => { document.getElementById("prog-chart").innerHTML = progressionChart(exoSeries(progSel.value)); };
+    const drawProg = () => { const ser = exoSeries(progSel.value); document.getElementById("prog-chart").innerHTML = progressionChart(ser) + exoRecent(ser); };
     progSel.addEventListener("change", drawProg);
     drawProg();
   }
@@ -287,10 +294,13 @@ export function renderSessionEdit(index) {
         : "";
       inputs = `<div class="row gap12 mt8"><div style="flex:1"><label class="field">Reps faites / serie</label><input type="number" min="0" id="ed-reps-${i}" value="${e.actualReps ?? ""}" /></div>${w}</div>`;
     } else {
-      inputs = `<div class="mt8"><label class="field">Temps tenu (s) / serie</label><input type="number" min="0" id="ed-work-${i}" value="${e.actualWork ?? ""}" /></div>`;
+      const inMin = workInMinutes(allExercises().find(x => x.id === e.id)); // cardio machine : saisi et relu en minutes
+      inputs = inMin
+        ? `<div class="mt8"><label class="field">Duree (min) / serie</label><input type="number" min="0" id="ed-work-${i}" value="${e.actualWork != null ? Math.round(e.actualWork / 60) : ""}" /></div>`
+        : `<div class="mt8"><label class="field">Temps tenu (s) / serie</label><input type="number" min="0" id="ed-work-${i}" value="${e.actualWork ?? ""}" /></div>`;
     }
     return `<div class="exo">
-      <div class="exo-head"><span class="exo-name">${esc(e.name)}</span></div>
+      <div class="exo-head"><span class="exo-name">${esc(e.name)}</span><span class="faint" style="font-size:12px">${esc(lineText(e))}</span></div>
       ${inputs}
       <label class="field">Ressenti</label>
       <div class="chips rpe" data-i="${i}">
@@ -301,10 +311,15 @@ export function renderSessionEdit(index) {
     </div>`;
   }).join("");
 
+  const recap = entry.exercises.length ? `<div class="section-label">CE QUE TU AS FAIT</div>` + groupSession(entry.exercises).map(g => `
+    <div class="prog-day"><span class="white">${esc(g.name)}</span>
+      <span class="prog-lines">${g.lines.map(l => `<span>${esc(lineText(l))}</span>`).join("")}</span></div>`).join("") : "";
+
   app().innerHTML = panel(`
     <div class="center mb16"><div class="title-box">CORRIGER LA QUETE</div></div>
     <div class="hint mb12">${new Date(entry.date).toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long" })} &middot; ${esc(entry.type)}</div>
-    ${rows || '<div class="hint faint">Cette quete n\'a pas de perfs enregistrees.</div>'}
+    ${recap}
+    ${rows ? `<div class="section-label mt16">CORRIGER UNE LIGNE</div>${rows}` : '<div class="hint faint">Cette quete n\'a pas de perfs enregistrees.</div>'}
     <button class="btn mt16" id="ed-redo"><i class="ti ti-rotate-clockwise"></i> REFAIRE CETTE SEANCE</button>
     <button class="btn green-btn mt8" id="ed-save"><i class="ti ti-check"></i> ENREGISTRER LES CORRECTIONS</button>
     <button class="btn danger mt8" id="ed-del"><i class="ti ti-trash"></i> Supprimer cette quete</button>
@@ -335,7 +350,9 @@ export function renderSessionEdit(index) {
         const weight = e.weight != null ? num(`ed-w-${i}`, e.weight) : null;
         return { actualReps: reps == null ? null : Math.round(reps), actualWork: null, weight, rpe };
       }
-      const work = num(`ed-work-${i}`, e.actualWork);
+      const inMin = workInMinutes(allExercises().find(x => x.id === e.id));
+      const raw = num(`ed-work-${i}`, null);
+      const work = raw == null ? e.actualWork : inMin ? raw * 60 : raw;
       return { actualReps: null, actualWork: work == null ? null : Math.round(work), weight: null, rpe };
     });
     updateSessionPerfs(index, updated);

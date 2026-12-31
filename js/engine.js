@@ -21,7 +21,7 @@ export const EQUIPMENT_LABELS = {
   barre: { label: "Barre et disques", icon: "ti-barbell", where: "salle" },
   rack: { label: "Cage a squat", icon: "ti-box", where: "salle" },
   "presse-cuisses": { label: "Presse a cuisses", icon: "ti-weight", where: "salle" },
-  "leg-curl": { label: "Leg curl", icon: "ti-weight", where: "salle" },
+  "leg-curl": { label: "Leg curl assis", icon: "ti-weight", where: "salle" },
   "leg-extension": { label: "Leg extension", icon: "ti-weight", where: "salle" },
   "chest-press": { label: "Presse pectoraux", icon: "ti-weight", where: "salle" },
   "tirage-vertical": { label: "Tirage vertical", icon: "ti-weight", where: "salle" },
@@ -34,7 +34,11 @@ export const EQUIPMENT_LABELS = {
   "traction-assistee": { label: "Traction assistee", icon: "ti-weight", where: "salle" },
   "banc-lombaires": { label: "Banc a lombaires 45 degres", icon: "ti-armchair", where: "salle" },
   traineau: { label: "Traineau a pousser", icon: "ti-weight", where: "salle" },
-  "mollets-machine": { label: "Machine a mollets", icon: "ti-weight", where: "salle" }
+  "mollets-machine": { label: "Machine a mollets (assise)", icon: "ti-weight", where: "salle" },
+  "hack-squat": { label: "Hack squat", icon: "ti-weight", where: "salle" },
+  "leg-curl-allonge": { label: "Leg curl allonge", icon: "ti-weight", where: "salle" },
+  "kickback-machine": { label: "Machine kick-back fessiers", icon: "ti-weight", where: "salle" },
+  escalier: { label: "Escalier (stair climber)", icon: "ti-stairs-up", where: "salle" }
 };
 
 // Salle complete type (charges libres + machines guidees + poulies) : point de depart, a corriger sur place
@@ -44,7 +48,7 @@ export const GYM_PRESET = ["halteres", "barre", "rack", "banc", "kettlebell", "b
 // Materiel qui porte une charge reglable au kilo pres (machines, halteres, barre, poulies)
 // (la traction assistee n'y est pas : son contrepoids rend l'exercice plus facile, pas plus dur)
 const GYM_LOAD = new Set(["halteres", "barre", "presse-cuisses", "leg-curl", "leg-extension", "chest-press", "tirage-vertical", "poulie",
-  "machine-hip-thrust", "rowing-machine", "machine-epaules", "pec-deck", "traineau", "mollets-machine"]);
+  "machine-hip-thrust", "rowing-machine", "machine-epaules", "pec-deck", "traineau", "mollets-machine", "hack-squat", "leg-curl-allonge", "kickback-machine"]);
 
 // ---------- Zones sensibles ----------
 export const ZONES = { epaule: "Epaule", genou: "Genou / jambes" };
@@ -91,7 +95,7 @@ export const PROGRAM = {
       P(["machine-lateral-raise", "db-lateral-raise", "kb-lateral-raise", "band-face-pull"], 3, 0),
       P(["cable-pushdown", "kb-skull-crusher", "close-grip-push-up"], 2, 0), P(["leg-press-calf", "calf-raise"], 3), P(["dead-bug"], 2)],
   B: [P(["bulgarian-split-squat", "split-squat", "wall-sit"], 3, 0), P(["machine-hip-thrust", "barbell-hip-thrust", "hip-thrust", "glute-bridge"], 3, 2),
-      P(["leg-curl", "back-extension-45"], 2, null, null, true),
+      P(["leg-curl", "lying-leg-curl", "back-extension-45"], 2, null, null, true),
       P(["chest-press-machine", "kb-floor-press", "push-up"], 3, 1), P(["chest-supported-row", "db-row", "kb-row", "band-row"], 3, 2), P(["db-curl", "kb-curl"], 3, 1),
       P(["close-grip-push-up", "kb-skull-crusher"], 2, 0), P(["leg-press-calf", "calf-raise"], 2), P(["pallof-press", "side-plank", "dead-bug"], 2),
       P(["cable-external-rotation", "band-external-rotation", "er-isometric"], 2)],

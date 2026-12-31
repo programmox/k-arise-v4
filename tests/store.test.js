@@ -323,3 +323,36 @@ test("lest retire : champ vide -> plus de lest propose", () => {
   store.recordSession(gymSession("push-up", 0, 15, "correct", "lest"));
   assert.equal(store.getExoState("push-up").weight, undefined);
 });
+
+// ---------- Seance notee apres coup ----------
+test("seance libre datee dans le passe : rangee a sa date, la progression part de la plus recente", () => {
+  store.recordSession(kbSession(16, 10, "correct"));
+  const past = new Date(Date.now() - 3 * DAY).toISOString();
+  store.recordSession({ ...kbSession(12, 12, "correct"), type: "libre", date: past });
+  const h = store.getState().history;
+  assert.equal(h.length, 2);
+  assert.equal(h[1].type, "libre");
+  assert.equal(h[1].date, past);
+  assert.equal(store.getState().exoState["kb-goblet-squat"].weight, 16);
+  const future = new Date(Date.now() + 5 * DAY).toISOString();
+  store.recordSession({ ...kbSession(16, 10, "correct"), date: future });
+  assert.ok(new Date(store.getState().history[0].date).getTime() <= Date.now());
+});
+
+// ---------- Records et stats avec plusieurs lignes de charge ----------
+test("exo charge : record = charge la plus lourde (un seul par exo), stats comptees une fois par exo", () => {
+  const line = (w, reps, rpe = "correct") => ({ id: "pec-deck-fly", name: "Pec fly", primaryMuscle: "pectoraux", sets: 2, type: "reps", actualReps: reps, weight: w, load: "gym", rpe });
+  const force0 = store.getState().stats.force;
+  const r = store.recordSession({ type: "libre", durationMin: 30, exercises: [
+    { ...line(26, 30), rpe: null }, line(40, 11), line(47, 10), line(54, 10)] });
+  assert.equal(r.prs.length, 1);
+  assert.equal(r.prs[0].label, "54 kg x 10");
+  assert.equal(store.getState().stats.force, force0 + 0.5); // 1 exo distinct = demi-point, pas +1
+  const r2 = store.recordSession({ type: "libre", durationMin: 30, exercises: [line(50, 14)] });
+  assert.equal(r2.prs.length, 0); // plus de reps mais plus leger : pas un record
+});
+
+test("cardio machine : la duree faite est gardee (pas plafonnee a 2 min)", () => {
+  store.recordSession({ type: "libre", durationMin: 20, exercises: [{ id: "stair-climber", name: "Escalier", primaryMuscle: "cardio", sets: 1, type: "interval", actualWork: 840, rpe: "correct" }] });
+  assert.equal(store.getState().exoState["stair-climber"].work, 840);
+});

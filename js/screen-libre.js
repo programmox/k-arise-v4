@@ -4,7 +4,7 @@
 // (montee en pyramide, echauffement).
 import { recordSession, getState } from "./store.js";
 import { loadExercises, allExercises, isWeighted } from "./engine.js";
-import { LIBRE_MODES, exoMode, matchExo, groupExercises, libreEntries } from "./libre-logic.js";
+import { LIBRE_MODES, LIBRE_TEMPLATES, exoMode, matchExo, groupExercises, libreEntries, workInMinutes, sensitiveZones } from "./libre-logic.js";
 import { app, esc, panel, go, toast, exoThumb } from "./ui.js";
 import { renderFinish } from "./screen-session.js";
 
@@ -29,6 +29,8 @@ function defaultMode() {
   if (st.place === "salle") return "salle";
   return (getState().equipment || []).includes("kettlebell") || st.kettlebellOnly ? "kb" : "pdc";
 }
+// Jour local AAAA-MM-JJ (decale de n jours) pour le champ date
+const localDay = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
 const defaultMin = mode => (mode === "salle" ? 60 : mode === "kb" ? 30 : 20);
 
 function buildLibreUI() {
@@ -41,6 +43,8 @@ function buildLibreUI() {
     <div class="seg libre-seg" role="group" aria-label="Type de seance">${seg}</div>
     <div id="libre-items"></div>
     <button class="btn mt12" id="libre-open"><i class="ti ti-plus"></i> AJOUTER UN EXERCICE</button>
+    <button class="btn ghost mt8" id="libre-tpl"><i class="ti ti-list-check"></i> PARTIR D'UN MODELE</button>
+    <label class="field mt16" for="libre-date">Date de la seance <span class="faint">(change-la si tu notes une seance passee)</span></label><input type="date" id="libre-date" value="${localDay(0)}" max="${localDay(0)}" min="${localDay(-90)}" />
     <label class="field mt16" for="libre-min">Duree totale (min)</label><input type="number" id="libre-min" value="${defaultMin(libreMode)}" min="1" inputmode="numeric" />
     <button class="btn green-btn mt16" id="libre-save"><i class="ti ti-check"></i> LOGGER LA SEANCE</button>
     <button class="btn ghost mt8" id="libre-cancel"><i class="ti ti-arrow-left"></i> Annuler</button>
@@ -52,6 +56,7 @@ function buildLibreUI() {
   }));
   document.getElementById("libre-min").addEventListener("input", () => { durationTouched = true; });
   document.getElementById("libre-open").addEventListener("click", openPicker);
+  document.getElementById("libre-tpl").addEventListener("click", openTemplates);
   document.getElementById("libre-cancel").addEventListener("click", () => go("#express"));
   document.getElementById("libre-save").addEventListener("click", saveLibre);
   renderLibreItems();
@@ -128,18 +133,53 @@ function openPicker() {
 }
 document.addEventListener("keydown", e => { if (e.key === "Escape" && !document.querySelector(".demo-sheet")) closePicker(); });
 
-function addExo(id) {
+// ---------- Seances modeles ----------
+function openTemplates() {
+  closePicker();
+  pickReturnFocus = document.activeElement;
+  const byId = id => allExercises().find(e => e.id === id);
+  const el = document.createElement("div");
+  el.className = "pick-sheet";
+  el.innerHTML = `<div class="pick-card" role="dialog" aria-modal="true" aria-labelledby="tpl-title">
+    <div class="demo-head"><span class="system-tag">MODELES</span>
+      <button type="button" class="tb-btn" data-pick-close aria-label="Fermer"><i class="ti ti-x"></i></button></div>
+    <h3 id="tpl-title" class="demo-title">Partir d'un modele</h3>
+    <div class="hint faint mb8">Les exercices s'ajoutent d'un coup ; tu n'as plus qu'a saisir tes charges.</div>
+    ${LIBRE_TEMPLATES.map(t => {
+      const list = t.ids.map(byId).filter(Boolean);
+      return `<button type="button" class="tpl-row" data-tpl="${t.id}">
+        <span class="tpl-name">${esc(t.label)}</span>
+        <span class="tpl-exos">${list.map(e => esc(e.en || e.name)).join(" &middot; ")}</span></button>`;
+    }).join("")}
+  </div>`;
+  document.body.appendChild(el);
+  document.body.style.overflow = "hidden";
+  el.addEventListener("click", ev => {
+    if (ev.target === el || ev.target.closest("[data-pick-close]")) { closePicker(); return; }
+    const b = ev.target.closest("[data-tpl]");
+    if (!b) return;
+    const t = LIBRE_TEMPLATES.find(x => x.id === b.dataset.tpl);
+    closePicker();
+    t.ids.filter(byId).forEach(id => addExo(id, false));
+    renderLibreItems();
+    toast(`Modele ${t.label} ajoute.`);
+  });
+  el.querySelector("[data-pick-close]").focus();
+}
+
+function addExo(id, render = true) {
   const exo = allExercises().find(e => e.id === id);
   if (!exo) return;
   readInputs();
   const st = getState().exoState[exo.id] || {};
   libreList.push({ exo, rpe: "correct", blocks: [{
-    sets: 3,
+    sets: workInMinutes(exo) ? 1 : 3,
     reps: st.reps ?? exo.defaultReps ?? 10,
-    work: st.work ?? exo.defaultWork ?? 30,
+    work: workInMinutes(exo) ? Math.round((st.work ?? exo.defaultWork ?? 600) / 60) : st.work ?? exo.defaultWork ?? 30,
     weight: exo.type === "reps" && st.weight != null ? st.weight : "",
     warm: false
   }] });
+  if (!render) return;
   renderLibreItems();
   const cards = document.querySelectorAll("#libre-items .exo");
   const last = cards[cards.length - 1];
@@ -168,7 +208,7 @@ function blockRow(e, b, i, j) {
     `<input type="number" id="lb-${k}-${i}-${j}" value="${esc(String(v))}" min="0" inputmode="${mode}" aria-label="${label}" />`;
   const perf = e.type === "reps"
     ? `${cell("reps", b.reps, "Reps par serie", "numeric")}<span class="lb-x">@</span>${cell("w", b.weight, isWeighted(e) ? "Charge en kg" : "Lest en kg", "decimal")}`
-    : `${cell("work", b.work, "Secondes par serie", "numeric")}`;
+    : `${cell("work", b.work, workInMinutes(e) ? "Minutes par serie" : "Secondes par serie", "numeric")}`;
   return `<div class="lb-row">
     ${cell("sets", b.sets, "Series", "numeric")}<span class="lb-x">&times;</span>${perf}
     <button type="button" class="lb-warm" data-warm="${i}-${j}" aria-pressed="${!!b.warm}" title="Echauffement : ne compte pas pour la progression">ECHAUF.</button>
@@ -183,10 +223,11 @@ function renderLibreItems() {
     return;
   }
   const exoState = getState().exoState;
+  const zones = getState().settings.zones || [];
   host.innerHTML = libreList.map(({ exo: e, blocks, rpe }, i) => {
     const cols = e.type === "reps"
       ? `<span>Series</span><span></span><span>Reps</span><span></span><span>${isWeighted(e) ? "Kg" : "Lest kg"}</span>`
-      : `<span>Series</span><span></span><span>Secondes</span>`;
+      : `<span>Series</span><span></span><span>${workInMinutes(e) ? "Minutes" : "Secondes"}</span>`;
     const st = exoState[e.id];
     const last = st && st.weight != null && e.type === "reps"
       ? `<div class="hint faint mt8">Derniere charge notee : ${st.weight} kg.</div>` : "";
@@ -199,6 +240,7 @@ function renderLibreItems() {
       ${blocks.map((b, j) => blockRow(e, b, i, j)).join("")}
       <button type="button" class="act mt8" data-addblock="${i}"><i class="ti ti-plus"></i> ${e.type === "reps" ? "Autre charge" : "Autre ligne"}</button>
       ${last}
+      ${sensitiveZones(e, zones).length && e.safety ? `<div class="safety-box mt8"><i class="ti ti-shield"></i> ${esc(e.safety)}</div>` : ""}
       <label class="field">Ressenti des series lourdes <span class="faint">(reps qu'il te restait)</span></label>
       <div class="chips rpe" data-i="${i}">
         ${chip("facile", "ti-mood-smile", "Facile &middot; 4+")}
@@ -244,6 +286,8 @@ function saveLibre() {
   const exercises = libreEntries(libreList);
   const el = document.getElementById("libre-min");
   const durationMin = Math.max(1, Math.round(parseFloat(el && el.value) || defaultMin(libreMode)));
-  const result = recordSession({ type: "libre", durationMin, exercises });
+  const day = document.getElementById("libre-date")?.value;
+  const date = day && day !== localDay(0) ? new Date(`${day}T12:00:00`).toISOString() : undefined; // midi local : jamais de decalage de jour
+  const result = recordSession({ type: "libre", durationMin, exercises, date });
   renderFinish(result, [...new Set(exercises.map(e => e.primaryMuscle))]);
 }

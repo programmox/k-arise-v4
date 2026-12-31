@@ -6,7 +6,8 @@ export const GYM_GROUPS = [
   { id: "jambes", label: "JAMBES & FESSIERS", icon: "ti-walk" },
   { id: "haut", label: "HAUT DU CORPS", icon: "ti-arm-flex" },
   { id: "poulies", label: "POULIES", icon: "ti-arrows-vertical" },
-  { id: "libres", label: "POIDS LIBRES & CIRCUIT", icon: "ti-barbell" }
+  { id: "libres", label: "POIDS LIBRES & CIRCUIT", icon: "ti-barbell" },
+  { id: "cardio", label: "CARDIO", icon: "ti-heartbeat" }
 ];
 
 // demo : id de l'exercice dont l'animation montre la machine (noDemo : pas de visuel libre fidele, place a la photo de l'utilisateur)
@@ -85,9 +86,33 @@ export const GYM_GUIDE = {
   },
   "mollets-machine": {
     group: "jambes", demo: "machine-calf-raise",
-    look: "Debout : epaulieres rembourrees sur les epaules et une marche sous l'avant des pieds. Assise : coussin pose sur les genoux. Dans les deux cas, tu montes sur la pointe des pieds.",
-    works: "Mollets (debout : gastrocnemien ; assis : soleaire, plus profond).",
-    setup: ["Avant du pied sur la marche, talons dans le vide.", "Regle la hauteur des epaulieres (ou du coussin) pour etre bien cale.", "Descends lentement, pause en bas, sans rebond."]
+    look: "Siege avec un coussin rembourre qui vient se poser sur le bas des cuisses, et une marche sous l'avant des pieds. Tu montes sur la pointe des pieds en soulevant le coussin.",
+    works: "Mollets, surtout le soleaire (le muscle profond, sous le mollet visible).",
+    setup: ["Avant du pied sur la marche, talons dans le vide.", "Regle le coussin pour qu'il soit bien cale sur les cuisses, juste au-dessus des genoux.", "Debloque la securite, descends lentement, pause en bas, sans rebond."]
+  },
+  "hack-squat": {
+    group: "jambes", demo: "hack-squat-machine",
+    look: "Grand chariot incline sur deux rails, epaulieres et dossier rembourres, grande plateforme pour les pieds en bas. A ne pas confondre avec la pendulum, ou le dossier suit un arc de cercle.",
+    works: "Quadriceps et fessiers, dos soutenu (moins de charge sur le bas du dos qu'un squat barre).",
+    setup: ["Epaulieres bien calees, dos plaque au dossier.", "Pieds a largeur d'epaules au milieu de la plateforme (plus haut = plus de fessiers, moins de genou).", "Debloque la securite avant de descendre, remets-la en fin de serie."]
+  },
+  "leg-curl-allonge": {
+    group: "jambes", demo: "lying-leg-curl",
+    look: "Banc a plat ventre (souvent coude au niveau des hanches), rouleau rembourre au bout pour les talons, poignees a l'avant.",
+    works: "Ischios (arriere des cuisses).",
+    setup: ["Genoux juste apres le bord du banc, aligne avec l'axe de rotation.", "Rouleau pose au-dessus des talons, pas sur les mollets.", "Hanches collees au banc pendant toute la serie."]
+  },
+  "kickback-machine": {
+    group: "jambes", demo: "glute-kickback-machine", noDemo: true,
+    look: "Machine a disques basse : coussin pour un genou, appui pour les avant-bras, et un levier avec plateforme ou tu poses le pied de la jambe qui travaille.",
+    works: "Fessiers (grand fessier), une jambe a la fois.",
+    setup: ["Genou d'appui sur le coussin, avant-bras poses, dos plat.", "Pied de travail a plat sur la plateforme du levier.", "Pousse vers l'arriere jusqu'a l'alignement cuisse-buste, pas plus haut."]
+  },
+  "escalier": {
+    group: "cardio", demo: "stair-climber",
+    look: "Escalier roulant : des marches qui defilent sous toi, rampes de chaque cote et ecran de programmes devant.",
+    works: "Cardio, fessiers et cuisses, sans impact.",
+    setup: ["Choisis un programme ou une vitesse lente pour demarrer.", "Monte sur la marche du bas, mains sur les rampes, puis lance.", "Buste legerement penche en avant, lache les rampes des que tu es stable."]
   },
   "traction-assistee": {
     group: "haut", demo: "assisted-pull-up", noDemo: true,

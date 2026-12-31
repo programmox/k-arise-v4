@@ -9,7 +9,7 @@ globalThis.fetch = async () => ({
 });
 
 const { loadExercises, allExercises } = await import("../js/engine.js");
-const { exoMode, matchExo, groupExercises, libreEntries } = await import("../js/libre-logic.js");
+const { exoMode, matchExo, groupExercises, libreEntries, lineText, exoProgress, groupSession, LIBRE_TEMPLATES, sensitiveZones } = await import("../js/libre-logic.js");
 await loadExercises();
 const byId = id => allExercises().find(e => e.id === id);
 
@@ -68,4 +68,48 @@ test("pyramide : une entree par charge, echauffement sans ressenti, la plus lour
   const extOut = out.filter(e => e.id === "leg-extension");
   assert.equal(extOut[1].actualReps, 20);
   assert.equal(extOut[1].weight, 30);
+});
+
+test("materiel de salle sans charge (escalier, traction assistee, banc lombaires) range en SALLE", () => {
+  for (const id of ["stair-climber", "assisted-pull-up", "back-extension-45", "hack-squat-machine", "reverse-barbell-curl", "lying-leg-curl", "glute-kickback-machine", "db-bulgarian-split-squat"]) assert.equal(exoMode(byId(id)), "salle", id);
+  const find = q => allExercises().filter(e => matchExo(e, q)).map(e => e.id);
+  assert.ok(find("squat axe").includes("hack-squat-machine"));
+  assert.ok(find("avant-bras").includes("reverse-barbell-curl"));
+  assert.ok(find("chaise romaine").includes("back-extension-45"));
+  assert.ok(find("kick back").includes("glute-kickback-machine"));
+  assert.ok(find("presse inclinee").includes("leg-press"));
+  assert.equal(exoMode(byId("bulgarian-split-squat")), "kb");
+  assert.ok(find("stepmill").includes("stair-climber"));
+});
+
+test("cardio machine saisi en minutes, enregistre en secondes, relu en minutes", () => {
+  const [e] = libreEntries([{ exo: byId("stair-climber"), rpe: "correct", blocks: [{ sets: 1, work: 14 }] }]);
+  assert.equal(e.actualWork, 840);
+  assert.equal(lineText(e), "1 x 14 min");
+});
+
+test("relecture : lignes par charge, courbe sur la charge la plus lourde hors echauffement", () => {
+  const rear = byId("reverse-fly-machine");
+  const day1 = libreEntries([{ exo: rear, rpe: "correct", blocks: [
+    { sets: 3, reps: 10, weight: "10", warm: true }, { sets: 2, reps: 10, weight: "33" }, { sets: 1, reps: 6, weight: "40" }] }]);
+  const day2 = libreEntries([{ exo: rear, rpe: "correct", blocks: [{ sets: 3, reps: 10, weight: "42.5" }] }]);
+  const history = [{ date: "2026-12-30T10:00:00Z", exercises: day2 }, { date: "2026-12-27T10:00:00Z", exercises: day1 }];
+  const g = groupSession(day1);
+  assert.equal(g.length, 1);
+  assert.deepEqual(g[0].lines.map(lineText), ["3 x 10 @ 10 kg (echauff.)", "2 x 10 @ 33 kg", "1 x 6 @ 40 kg"]);
+  const prog = exoProgress(history, "reverse-fly-machine");
+  assert.deepEqual(prog.map(p => p.value), [40, 42.5]);
+  assert.equal(prog[0].unit, "kg");
+  assert.equal(prog[1].top, "3 x 10 @ 42,5 kg");
+});
+
+test("modeles : 4 combos, tous les exercices existent", () => {
+  assert.deepEqual(LIBRE_TEMPLATES.map(t => t.id), ["ischios", "quadriceps", "dos", "fessiers"]);
+  for (const t of LIBRE_TEMPLATES) for (const id of t.ids) assert.ok(byId(id), `${t.id} : ${id}`);
+});
+
+test("consigne de securite affichee si l'exo sollicite une zone sensible", () => {
+  assert.deepEqual(sensitiveZones(byId("sissy-squat"), ["genou", "epaule"]), ["genou"]);
+  assert.deepEqual(sensitiveZones(byId("front-squat"), ["epaule"]), ["epaule"]);
+  assert.deepEqual(sensitiveZones(byId("lat-pulldown"), ["genou"]), []);
 });

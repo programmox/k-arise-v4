@@ -39,7 +39,15 @@ EXO = {
     "chest-press-machine": "Leverage_Chest_Press",
     "pec-deck-fly": "Butterfly",
     "decline-press-machine": "Leverage_Decline_Chest_Press",
-    "machine-calf-raise": "Standing_Calf_Raises",
+    "machine-calf-raise": "Seated_Calf_Raise",
+    "hack-squat-machine": "Hack_Squat",
+    "stair-climber": "Step_Mill",
+    "lying-leg-curl": "Lying_Leg_Curls",
+    "reverse-barbell-curl": "Reverse_Barbell_Curl",
+    "front-squat": "Front_Barbell_Squat",
+    "sissy-squat": "Weighted_Sissy_Squat",
+    "barbell-row": "Bent_Over_Barbell_Row",
+    "db-bulgarian-split-squat": "Split_Squat_with_Dumbbells",
 }
 # Machines a reconnaitre pour les EVITER (epaule fragile)
 AVOID = {

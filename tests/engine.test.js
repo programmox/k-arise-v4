@@ -209,3 +209,14 @@ test("salle reelle : machines dediees choisies, leg curl en panne remplace, sean
   const home = buildProgramSession("C", { equipment: ["kettlebell", "banc", "gilet"], profile });
   assert.ok(!home.main.some(b => b.exo.id === "sled-push"));
 });
+
+test("leg curl assis en panne + leg curl allonge coche : la seance B reprend un leg curl (version allongee)", () => {
+  const eq = GYM_PRESET.filter(k => k !== "leg-curl").concat(["machine-hip-thrust", "banc-lombaires", "leg-curl-allonge"]);
+  const s = buildProgramSession("B", { equipment: eq, profile, zones });
+  const ids = s.main.map(b => b.exo.id);
+  assert.ok(ids.includes("lying-leg-curl"));
+  assert.ok(s.totalMin <= 60, `${s.totalMin} min`);
+  // les deux leg curl coches : l'assis reste prefere (ischios en position etiree)
+  const both = buildProgramSession("B", { equipment: eq.concat(["leg-curl"]), profile, zones }).main.map(b => b.exo.id);
+  assert.ok(both.includes("leg-curl"));
+});
