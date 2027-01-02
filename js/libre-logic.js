@@ -129,6 +129,17 @@ export function exoProgress(history, exoId) {
   });
 }
 
+// Rappel avant de refaire un exo : meilleure ligne de la derniere seance, record, point de depart.
+// (record = plus haute valeur ; a egalite, la seance la plus recente)
+export function exoMemo(history, exoId) {
+  const ser = exoProgress(history, exoId);
+  if (!ser.length) return null;
+  const first = ser[0], last = ser[ser.length - 1];
+  let best = first;
+  for (const p of ser) if (p.value >= best.value) best = p;
+  return { unit: last.unit, sessions: ser.length, first, last, best, gain: Math.round((last.value - first.value) * 10) / 10, lastIsBest: best === last };
+}
+
 // ---------- Seances modeles : une liste d'exercices preremplie d'un coup ----------
 // (combos de salle classiques ; ids absents de la base ignores)
 export const LIBRE_TEMPLATES = [

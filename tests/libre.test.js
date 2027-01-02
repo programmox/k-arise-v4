@@ -9,7 +9,7 @@ globalThis.fetch = async () => ({
 });
 
 const { loadExercises, allExercises } = await import("../js/engine.js");
-const { exoMode, matchExo, groupExercises, libreEntries, lineText, exoProgress, groupSession, LIBRE_TEMPLATES, sensitiveZones } = await import("../js/libre-logic.js");
+const { exoMode, matchExo, groupExercises, libreEntries, lineText, exoProgress, exoMemo, groupSession, LIBRE_TEMPLATES, sensitiveZones } = await import("../js/libre-logic.js");
 await loadExercises();
 const byId = id => allExercises().find(e => e.id === id);
 
@@ -112,4 +112,22 @@ test("consigne de securite affichee si l'exo sollicite une zone sensible", () =>
   assert.deepEqual(sensitiveZones(byId("sissy-squat"), ["genou", "epaule"]), ["genou"]);
   assert.deepEqual(sensitiveZones(byId("front-squat"), ["epaule"]), ["epaule"]);
   assert.deepEqual(sensitiveZones(byId("lat-pulldown"), ["genou"]), []);
+});
+
+test("rappel derniere seance : charge max hors echauffement, record et progression depuis le debut", () => {
+  const fly = byId("pec-deck-fly");
+  const s1 = libreEntries([{ exo: fly, rpe: "correct", blocks: [{ sets: 3, reps: 30, weight: "26", warm: true }, { sets: 2, reps: 10, weight: "54" }] }]);
+  const s2 = libreEntries([{ exo: fly, rpe: "dur", blocks: [{ sets: 3, reps: 10, weight: "47" }] }]);
+  const s3 = libreEntries([{ exo: fly, rpe: "correct", blocks: [{ sets: 2, reps: 8, weight: "57.5" }] }]);
+  const h = [{ date: "2027-01-02T10:00:00Z", exercises: s2 }, { date: "2026-12-27T10:00:00Z", exercises: s1 }];
+  const m = exoMemo(h, "pec-deck-fly");
+  assert.equal(m.last.top, "3 x 10 @ 47 kg");
+  assert.equal(m.best.top, "2 x 10 @ 54 kg");
+  assert.equal(m.lastIsBest, false);
+  assert.equal(m.gain, -7);
+  const m2 = exoMemo([{ date: "2027-01-05T10:00:00Z", exercises: s3 }, ...h], "pec-deck-fly");
+  assert.equal(m2.lastIsBest, true);
+  assert.equal(m2.gain, 3.5);
+  assert.equal(m2.sessions, 3);
+  assert.equal(exoMemo(h, "leg-press"), null);
 });

@@ -5,7 +5,7 @@
 import { recordSession, getState } from "./store.js";
 import { loadExercises, allExercises, isWeighted } from "./engine.js";
 import { LIBRE_MODES, LIBRE_TEMPLATES, exoMode, matchExo, groupExercises, libreEntries, workInMinutes, sensitiveZones } from "./libre-logic.js";
-import { app, esc, panel, go, toast, exoThumb } from "./ui.js";
+import { app, esc, panel, go, toast, exoThumb, exoLabel, exoMemoHtml } from "./ui.js";
 import { renderFinish } from "./screen-session.js";
 
 // { exo, blocks: [{ sets, reps, work, weight, warm }], rpe }
@@ -229,17 +229,17 @@ function renderLibreItems() {
       ? `<span>Series</span><span></span><span>Reps</span><span></span><span>${isWeighted(e) ? "Kg" : "Lest kg"}</span>`
       : `<span>Series</span><span></span><span>${workInMinutes(e) ? "Minutes" : "Secondes"}</span>`;
     const st = exoState[e.id];
-    const last = st && st.weight != null && e.type === "reps"
-      ? `<div class="hint faint mt8">Derniere charge notee : ${st.weight} kg.</div>` : "";
+    const last = exoMemoHtml(e) || (st && st.weight != null && e.type === "reps"
+      ? `<div class="hint faint mt8">Derniere charge notee : ${st.weight} kg.</div>` : "");
     const chip = (key, icon, txt) => `<span class="chip ${rpe === key ? "on" : ""}" data-rpe="${key}" role="button" tabindex="0"><i class="ti ${icon}"></i> ${txt}</span>`;
     return `<div class="exo libre-exo${e.type === "reps" ? "" : " iso"}">
       <div class="libre-head">${exoThumb(e)}
-        <div class="libre-names"><span class="exo-name">${esc(e.name)}</span>${e.en ? `<span class="pick-en">${esc(e.en)}</span>` : ""}</div>
+        <div class="libre-names"><span class="exo-name">${exoMode(e) === "salle" ? exoLabel(e) : esc(e.name)}</span>${e.en && exoMode(e) !== "salle" ? `<span class="pick-en">${esc(e.en)}</span>` : ""}</div>
         <button class="toggle-cues" data-rm="${i}" aria-label="Retirer ${esc(e.name)}"><i class="ti ti-x"></i></button></div>
+      ${last}
       <div class="lb-cols">${cols}</div>
       ${blocks.map((b, j) => blockRow(e, b, i, j)).join("")}
       <button type="button" class="act mt8" data-addblock="${i}"><i class="ti ti-plus"></i> ${e.type === "reps" ? "Autre charge" : "Autre ligne"}</button>
-      ${last}
       ${sensitiveZones(e, zones).length && e.safety ? `<div class="safety-box mt8"><i class="ti ti-shield"></i> ${esc(e.safety)}</div>` : ""}
       <label class="field">Ressenti des series lourdes <span class="faint">(reps qu'il te restait)</span></label>
       <div class="chips rpe" data-i="${i}">

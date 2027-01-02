@@ -545,6 +545,18 @@ body.no-images .gym-media img, body.no-images .gym-mini img { display: none; }
 .pick-main:focus-visible, .pick-plus:focus-visible, .lb-warm:focus-visible, .lb-del:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .libre-head { display: flex; align-items: center; gap: 10px; }
 .libre-head .thumb { width: 56px; height: 56px; flex: none; }
+.exo-memo { font-size: 12px; color: var(--text-dim); margin-top: 6px; line-height: 1.4; }
+.libre-exo .exo-memo { margin: 10px 0 2px; }
+.exo-memo b { color: var(--text); font-weight: 600; white-space: nowrap; }
+.exo-memo .ti { color: var(--accent); }
+.memo-rec, .memo-rec .ti { color: var(--amber); white-space: nowrap; }
+.prog-sum { font-size: 13px; line-height: 1.5; margin-bottom: 10px; }
+.prog-sum b { color: var(--text); white-space: nowrap; }
+.prog-up { color: var(--green); white-space: nowrap; }
+.prog-down { color: var(--orange); white-space: nowrap; }
+.name-swap { all: unset; cursor: pointer; font: inherit; color: inherit; border-bottom: 1px dotted var(--accent); }
+.name-swap.fr { color: var(--accent); }
+.name-swap:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .libre-names { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .libre-head .toggle-cues { align-self: flex-start; padding: 4px; }
 .lb-cols, .lb-row { display: grid; grid-template-columns: 1fr 14px 1fr 16px 1.3fr 62px 30px; align-items: center; gap: 4px; }

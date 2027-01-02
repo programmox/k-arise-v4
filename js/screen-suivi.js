@@ -6,7 +6,7 @@ import {
 import { MUSCLE_LABELS, rebuildSession, loadExercises, allExercises } from "./engine.js";
 import { app, esc, panel, go, toast, setHeader } from "./ui.js";
 import { renderSessionPlayer } from "./screen-session.js";
-import { exoProgress, groupSession, lineText, workInMinutes } from "./libre-logic.js";
+import { exoProgress, exoMemo, groupSession, lineText, workInMinutes, exoMode } from "./libre-logic.js";
 
 // Exercices logues (avec perfs) presents dans l'historique
 function loggedExos() {
@@ -16,6 +16,12 @@ function loggedExos() {
     if (e.actualReps != null || e.actualWork != null) map[e.id] = e.name;
   }));
   return Object.entries(map);
+}
+
+// Nom dans la liste de progression : machine = nom anglais (celui ecrit dessus) + francais
+function progLabel(id, fr) {
+  const exo = allExercises().find(e => e.id === id);
+  return exo && exo.en && exo.en !== fr && exoMode(exo) === "salle" ? `${exo.en} · ${fr}` : fr;
 }
 
 // Serie temporelle d'un exercice (du plus ancien au plus recent) : charge la plus lourde de chaque
@@ -30,6 +36,19 @@ function exoRecent(series) {
   return `<div class="section-label mt12">DERNIERES SEANCES</div>` + series.slice(-6).reverse().map(p => `
     <div class="prog-day"><span class="dim">${new Date(p.date).toLocaleDateString("fr-FR", { day: "numeric", month: "short" })}</span>
       <span class="prog-lines">${p.lines.map(l => `<span>${esc(l)}</span>`).join("")}</span></div>`).join("");
+}
+
+// Resume au-dessus de la courbe : point de depart -> aujourd'hui, et record
+function progressSummary(m) {
+  if (!m) return "";
+  const v = p => `${String(p.value).replace(".", ",")} ${m.unit}`;
+  const d = p => new Date(p.date).toLocaleDateString("fr-FR", { day: "numeric", month: "short" });
+  const gain = m.sessions > 1 && m.gain !== 0
+    ? ` <span class="${m.gain > 0 ? "prog-up" : "prog-down"}">(${m.gain > 0 ? "+" : ""}${String(m.gain).replace(".", ",")} ${m.unit})</span>` : "";
+  return `<div class="prog-sum">
+    <div>Depuis le ${d(m.first)} : <b>${v(m.first)}</b> <i class="ti ti-arrow-right"></i> <b>${v(m.last)}</b>${gain}</div>
+    <div class="dim">Record : <b>${esc(m.best.top)}</b> le ${d(m.best)} &middot; ${m.sessions} seance${m.sessions > 1 ? "s" : ""}</div>
+  </div>`;
 }
 
 function progressionChart(series) {
@@ -211,7 +230,7 @@ export function renderSuivi() {
       return panel(`
         <div class="section-label"><i class="ti ti-chart-line"></i> PROGRESSION PAR EXERCICE</div>
         ${logged.length
-          ? `<select id="prog-sel" class="mb8">${logged.map(([id, name]) => `<option value="${id}">${esc(name)}</option>`).join("")}</select><div id="prog-chart" class="mt12"></div>`
+          ? `<select id="prog-sel" class="mb8">${logged.map(([id, name]) => `<option value="${id}" data-fr="${esc(name)}">${esc(progLabel(id, name))}</option>`).join("")}</select><div id="prog-chart" class="mt12"></div>`
           : '<div class="hint faint">Loggue des seances avec tes perfs reelles pour voir tes courbes de progression.</div>'}
       `);
     })();
@@ -224,8 +243,9 @@ export function renderSuivi() {
 
   const progSel = document.getElementById("prog-sel");
   if (progSel) {
-    const drawProg = () => { const ser = exoSeries(progSel.value); document.getElementById("prog-chart").innerHTML = progressionChart(ser) + exoRecent(ser); };
+    const drawProg = () => { const ser = exoSeries(progSel.value); document.getElementById("prog-chart").innerHTML = progressSummary(exoMemo(getState().history, progSel.value)) + progressionChart(ser) + exoRecent(ser); };
     progSel.addEventListener("change", drawProg);
+    if (!allExercises().length) loadExercises().then(() => [...progSel.options].forEach(o => { o.textContent = progLabel(o.value, o.dataset.fr); })).catch(() => {});
     drawProg();
   }
 

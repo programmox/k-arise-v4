@@ -1,6 +1,7 @@
 // K-Arise - primitives d'UI partagees (helpers de rendu communs a tous les ecrans)
-import { setSaveErrorHandler, getSettings, setSetting } from "./store.js";
+import { setSaveErrorHandler, getSettings, setSetting, getState } from "./store.js";
 import { allExercises, exoImageUrl, videoUrl } from "./engine.js";
+import { exoMode, exoMemo } from "./libre-logic.js";
 
 export const app = () => document.getElementById("app");
 export const esc = s => (s == null ? "" : String(s)).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -198,6 +199,36 @@ export function closeDemo() {
   demoReturnFocus = null;
 }
 
+// Nom anglais d'abord (c'est ce qui est ecrit sur les machines), le francais au toucher.
+export function nameSwap(en, fr) {
+  if (!en || en === fr) return esc(fr);
+  return `<button type="button" class="name-swap" data-en="${esc(en)}" data-fr="${esc(fr)}" title="Toucher : nom en francais">${esc(en)}</button>`;
+}
+// Exercice de salle : anglais + francais au toucher ; kettlebell et poids du corps : francais seul
+export const exoLabel = (exo, fr = exo.name) => exoMode(exo) === "salle" ? nameSwap(exo.en, fr) : esc(fr);
+// Meme regle en texte brut (aria-label, "A suivre")
+export const exoText = exo => (exoMode(exo) === "salle" && exo.en) || exo.name;
+// Capture : le toucher bascule le nom sans ouvrir la carte ni la demo qui l'entoure
+document.addEventListener("click", e => {
+  const b = e.target.closest && e.target.closest(".name-swap");
+  if (!b) return;
+  e.preventDefault();
+  e.stopPropagation();
+  const fr = b.classList.toggle("fr");
+  b.textContent = fr ? b.dataset.fr : b.dataset.en;
+}, true);
+
+export const shortDate = d => new Date(d).toLocaleDateString("fr-FR", { day: "numeric", month: "short" });
+// Rappel sur chaque exo : ce que tu as fait de plus lourd la derniere fois, et ton record
+export function exoMemoHtml(exo) {
+  const m = exoMemo(getState().history, exo.id);
+  if (!m) return "";
+  const rec = m.lastIsBest
+    ? ` <span class="memo-rec"><i class="ti ti-trophy"></i> ton record</span>`
+    : ` &middot; record <b>${esc(m.best.top)}</b>`;
+  return `<div class="exo-memo"><i class="ti ti-history"></i> Derniere fois (${shortDate(m.last.date)}) : <b>${esc(m.last.top)}</b>${rec}</div>`;
+}
+
 export function openDemo(id) {
   const exo = allExercises().find(e => e.id === id);
   if (!exo) return;
@@ -209,7 +240,7 @@ export function openDemo(id) {
   el.innerHTML = `<div class="demo-card" role="dialog" aria-modal="true" aria-labelledby="demo-title">
     <div class="demo-head"><span class="system-tag">DEMO</span>
       <button type="button" class="tb-btn" data-demo-close aria-label="Fermer"><i class="ti ti-x"></i></button></div>
-    <h3 id="demo-title" class="demo-title">${esc(exo.name)}</h3>
+    <h3 id="demo-title" class="demo-title">${exoLabel(exo)}</h3>
     <div class="demo-media">
       <img alt="Demonstration : ${esc(exo.name)}" src="${exoImageUrl(exo)}" onerror="this.parentNode.classList.add('no-demo');this.remove()" />
       <div class="demo-empty"><i class="ti ti-movie-off"></i>Pas d'animation pour cet exercice. La video montre le geste.</div>

@@ -3,7 +3,7 @@
 import { getState, getSettings } from "./store.js";
 import { EQUIPMENT_LABELS, loadExercises, allExercises, exoImageUrl } from "./engine.js";
 import { GYM_GUIDE, GYM_GROUPS, GYM_AVOID } from "./gym-guide.js";
-import { app, esc, toast, panel, exoThumb } from "./ui.js";
+import { app, esc, toast, panel, exoThumb, nameSwap, exoText } from "./ui.js";
 
 // Photos prises par l'utilisateur : cle a part (pas dans la sauvegarde principale), restent sur le telephone
 const PHOTO_KEY = "karise_gym_photos";
@@ -63,12 +63,12 @@ function card(key, owned, photos, shoulder) {
   const exos = exosFor(key);
   const thumbSrc = photos[key] || demoSrc(g);
   const setup = g.setup.map(s => `<li>${esc(s)}</li>`).join("");
-  const list = exos.map(e => `<div class="gym-exo">${exoThumb(e)}<button type="button" class="gym-exo-name" data-demo="${esc(e.id)}">${esc(e.name)}</button></div>`).join("");
+  const list = exos.map(e => `<div class="gym-exo">${exoThumb(e)}<button type="button" class="gym-exo-name" data-demo="${esc(e.id)}">${esc(exoText(e))}</button></div>`).join("");
   const yt = "https://www.youtube.com/results?search_query=" + encodeURIComponent(lab.label + " machine comment l'utiliser");
   return `<details class="gym-card" data-gym="${esc(key)}">
     <summary>
       <span class="gym-mini">${thumbSrc ? `<img loading="lazy" alt="" src="${esc(thumbSrc)}" onerror="this.remove()" />` : ""}<i class="ti ${lab.icon}"></i></span>
-      <span class="gym-name">${esc(lab.label)}${owned ? "" : ` <span class="gym-off">pas cochee</span>`}</span>
+      <span class="gym-name">${nameSwap(lab.en, lab.label)}${owned ? "" : ` <span class="gym-off">pas cochee</span>`}</span>
       <i class="ti ti-chevron-down gym-chev"></i>
     </summary>
     <div class="gym-body">

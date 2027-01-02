@@ -220,3 +220,11 @@ test("leg curl assis en panne + leg curl allonge coche : la seance B reprend un 
   const both = buildProgramSession("B", { equipment: eq.concat(["leg-curl"]), profile, zones }).main.map(b => b.exo.id);
   assert.ok(both.includes("leg-curl"));
 });
+
+test("chaque machine de salle a son nom anglais (celui ecrit sur la machine)", () => {
+  for (const [key, lab] of Object.entries(EQUIPMENT_LABELS)) {
+    if (lab.where !== "salle") continue;
+    assert.ok(lab.en && lab.en.trim(), `${key} sans nom anglais`);
+  }
+  assert.equal(EQUIPMENT_LABELS["chest-press"].en, "Chest Press");
+});

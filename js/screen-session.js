@@ -2,7 +2,7 @@
 import { getState, recoveryAdvice, recordSession, setActiveSession, getActiveSession, clearActiveSession, muscleDebt, interferenceForLegs, setSetting, activeEquipment } from "./store.js";
 import { loadExercises, buildSession, toPhaseSequence, videoUrl, exoImageUrl, MUSCLE_LABELS, EQUIPMENT_LABELS, GOAL_CHOICES, stretchesForMuscles, ZONES, buildProgramSession, programStatus, loadKind } from "./engine.js";
 import { PhaseTimer, fmt } from "./timer.js";
-import { app, esc, toast, panel, go, navTo, setHeader, showSystemEvents, stepper, exoFigure, syncFigure, exoThumb, closeDemo } from "./ui.js";
+import { app, esc, toast, panel, go, navTo, setHeader, showSystemEvents, stepper, exoFigure, syncFigure, exoThumb, closeDemo, exoLabel, exoText, exoMemoHtml } from "./ui.js";
 import { keepAwake, releaseAwake } from "./wakelock.js";
 
 // Incremente a chaque "Regenerer" : la generation est deterministe, sans ca le bouton
@@ -164,8 +164,9 @@ export function exerciseCard(block, n) {
     ${exoThumb(e)}
     <div class="quest-body">
       <div class="quest-top">${n ? `<span class="quest-idx">${String(n).padStart(2, "0")}</span>` : "<span></span>"}<span class="quest-dose">${esc(dose)}</span></div>
-      <h4 class="quest-name">${esc(e.name)}</h4>
+      <h4 class="quest-name">${exoLabel(e)}</h4>
       <div class="quest-meta">${esc(MUSCLE_LABELS[e.primaryMuscle] || e.primaryMuscle)} &middot; ${esc(gear)}${e.tempo ? " &middot; " + esc(e.tempo) : ""}</div>
+      ${exoMemoHtml(e)}
       <div class="quest-actions">
         <button type="button" class="act" data-demo="${esc(e.id)}"><i class="ti ti-list-details"></i> Consignes</button>
         <a class="act yt" href="${videoUrl(e)}" target="_blank" rel="noopener"><i class="ti ti-brand-youtube"></i> YouTube</a>
@@ -337,17 +338,17 @@ export function renderSessionPlayer(session, startIndex = 0) {
     clockEl.classList.toggle("rest", isRest);
     ringEl.setAttribute("stroke", isRest ? "#9fe66a" : "#46d4ff");
     ringEl.style.filter = isRest ? "drop-shadow(0 0 6px #6fe04a)" : "drop-shadow(0 0 6px #46d4ff)";
-    nameEl.textContent = isRest ? "Recupere" : p.name;
+    nameEl.innerHTML = isRest ? "Recupere" : (p.exo ? exoLabel(p.exo, p.name) : esc(p.name));
     subEl.innerHTML = isRest ? "" : (p.repsBased ? `${p.reps} reps${p.weight != null ? " @ " + p.weight + "kg" : ""}${p.tempo ? " &middot; " + esc(p.tempo) : ""}` : "tiens la position");
     const nxt = phases[idx + 1];
-    nextEl.textContent = nxt ? "A suivre : " + (nxt.kind === "rest" ? "repos" : nxt.name) : "Derniere phase";
+    nextEl.textContent = nxt ? "A suivre : " + (nxt.kind === "rest" ? "repos" : (nxt.exo ? exoText(nxt.exo) : nxt.name)) : "Derniere phase";
     // Preview du prochain exercice DIFFERENT (image + nom) : masque si c'est encore le meme exo
     // (series suivantes) ou si c'est la fin de la seance
     const nextExo = nextDistinctExo(idx);
     if (nextPrevEl && nextExo) {
       nextPrevImg.style.display = "";
       nextPrevImg.src = exoImageUrl(nextExo);
-      nextPrevName.textContent = "Ensuite : " + nextExo.name;
+      nextPrevName.textContent = "Ensuite : " + exoText(nextExo);
       nextPrevEl.style.display = "flex";
     } else if (nextPrevEl) {
       nextPrevEl.style.display = "none";
@@ -434,7 +435,8 @@ export function renderBilan(session, realMin) {
       inputs = `<div class="mt8"><label class="field">Temps tenu (s) / serie</label>${stepper(`log-work-${i}`, b.work, 5)}</div>`;
     }
     return `<div class="exo">
-      <div class="exo-head"><span class="exo-name">${esc(e.name)}</span><span class="exo-dose">${esc(b.doseText)} prevu</span></div>
+      <div class="exo-head"><span class="exo-name">${exoLabel(e)}</span><span class="exo-dose">${esc(b.doseText)} prevu</span></div>
+      ${exoMemoHtml(e)}
       ${inputs}
       <label class="field">Ressenti <span class="faint">(reps qu'il te restait)</span></label>
       <div class="chips rpe" data-i="${i}">
